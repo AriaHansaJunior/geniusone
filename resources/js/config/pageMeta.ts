@@ -77,6 +77,16 @@ export const pageMeta: Record<PageKey, PageMeta> = {
     title: "Add Purchase Requisition",
     description: "Create new purchase requisition with line items and specifications.",
   },
+  "pr-internal": {
+    eyebrow: "PROCUREMENT · TRANSACTIONS",
+    title: "PR Internal",
+    description: "Manage internal non-production purchase requisitions and departmental requests.",
+  },
+  "pr-internal-create": {
+    eyebrow: "PROCUREMENT · TRANSACTIONS",
+    title: "Add PR Internal",
+    description: "Create new internal non-production purchase requisition.",
+  },
   "po-create": {
     eyebrow: "PROCUREMENT",
     title: "Add Purchase Order",

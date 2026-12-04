@@ -526,7 +526,7 @@ export function App({ initialPage = "dashboard", initialCode = "" }: AppProps) {
     if (page === "colour" || type === "colour-create" || type === "colour-edit") {
       loadOnce("colours", fetchMasterColours, setColorRecords);
     }
-    if (page === "item" || type === "item-create" || type === "item-edit" || type === "item-qr" || type === "pr-create" || type === "po-create") {
+    if (page === "item" || type === "item-create" || type === "item-edit" || type === "item-qr" || type === "pr-create" || type === "pr-internal-create" || type === "po-create") {
       loadOnce("items", fetchMasterItems, setItemRecords);
     }
     if (
@@ -999,6 +999,25 @@ export function App({ initialPage = "dashboard", initialCode = "" }: AppProps) {
     if (typeof window !== "undefined") {
       window.scrollTo(0, 0);
       window.history.pushState(nextState, "", "/procurement/transactions/purchase-requisition/create");
+    }
+  }, []);
+
+  const handleNavigatePrInternalCreate = useCallback(() => {
+    const nextState: ViewState = { type: "pr-internal-create" };
+    setViewState(nextState);
+    if (typeof window !== "undefined") {
+      window.scrollTo(0, 0);
+      window.history.pushState(nextState, "", "/procurement/transactions/pr-internal/create");
+    }
+  }, []);
+
+  const handleNavigatePrInternalDetail = useCallback((identifier: string) => {
+    const slug = docToSlug(identifier);
+    const nextState: ViewState = { type: "pr-internal-detail", code: slug };
+    setViewState(nextState);
+    if (typeof window !== "undefined") {
+      window.scrollTo(0, 0);
+      window.history.pushState(nextState, "", `/procurement/transactions/pr-internal/detail/${slug}`);
     }
   }, []);
 
@@ -2768,6 +2787,8 @@ export function App({ initialPage = "dashboard", initialCode = "" }: AppProps) {
             handleNavigateCreate={handleNavigateCreate}
             handleNavigateReferenceCreate={handleNavigateReferenceCreate}
             handleNavigatePrCreate={handleNavigatePrCreate}
+            handleNavigatePrInternalCreate={handleNavigatePrInternalCreate}
+            handleNavigatePrInternalDetail={handleNavigatePrInternalDetail}
             handleNavigatePoCreate={handleNavigatePoCreate}
             handleNavigateReceiveNoteDetail={handleNavigateReceiveNoteDetail}
             handleNavigateReceiveNoteReturnDetail={handleNavigateReceiveNoteReturnDetail}

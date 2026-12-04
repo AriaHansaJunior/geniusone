@@ -9,6 +9,7 @@ import { LoadingBuffer } from "../../../components/ui/LoadingBuffer";
 import { ItemPickerModal } from "../../Exim/Master/Item/ItemPickerModal";
 import type { ItemRecord } from "../../Exim/Master/Item/item-types";
 import { apiFetch } from "../../../data/api";
+import { useAuthPermission } from "../../../context/AuthPermissionContext";
 
 export interface PRItemRow {
   id: string;
@@ -27,6 +28,7 @@ export interface PRItemRow {
 interface PurchaseRequisitionCreateProps {
   onBack: () => void;
   onSaveSuccess?: (newPR: any) => void;
+  onSwitchToInternal?: () => void;
   availableJobNumbers?: string[];
   availableItems?: ItemRecord[];
 }
@@ -34,9 +36,12 @@ interface PurchaseRequisitionCreateProps {
 export function PurchaseRequisitionCreate({
   onBack,
   onSaveSuccess,
+  onSwitchToInternal,
   availableJobNumbers,
   availableItems,
 }: PurchaseRequisitionCreateProps) {
+  const { canAccessSidebarItem } = useAuthPermission();
+  const canAccessPrInternal = canAccessSidebarItem("pr-internal");
   const masterItems = availableItems && availableItems.length > 0 ? availableItems : [];
   const today = new Date().toISOString().slice(0, 10);
   const defaultDue = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -511,6 +516,26 @@ export function PurchaseRequisitionCreate({
         <form onSubmit={handleSaveClick}>
           {loadingLookups && (
             <LoadingBuffer variant="inline" label="Loading departments and sections..." />
+          )}
+          {onSwitchToInternal && canAccessPrInternal && (
+            <div className="pr-type-selector-bar">
+              <div className="pr-type-selector-bar__label">
+                <strong>Requisition Need Type</strong>
+                <span>Choose Production PR or Non-Production (PR Internal)</span>
+              </div>
+              <div className="pr-type-selector-bar__options">
+                <Button type="button" variant="primary">
+                  Produksi (PR Standard)
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onSwitchToInternal}
+                >
+                  Non-Produksi (PR Internal)
+                </Button>
+              </div>
+            </div>
           )}
           {/* Header 5-column layout */}
             <div className="tx-header-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
@@ -995,6 +1020,8 @@ export function PurchaseRequisitionCreate({
         isOpen={isItemPickerOpen}
         items={masterItems}
         alreadySelectedCodes={items.map((i) => i.itemCode || "").filter(Boolean)}
+        requiredCategory="Produksi"
+        showClassificationBadge={true}
         onAddItems={handleAddFromMasterPicker}
         onClose={() => setIsItemPickerOpen(false)}
       />

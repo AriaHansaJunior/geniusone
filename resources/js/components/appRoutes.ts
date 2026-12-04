@@ -343,6 +343,15 @@ export function resolveViewStateFromPath(pathname: string, defaultPage: PageKey 
     };
   }
 
+  // PR Internal Create
+  if (
+    cleanPath === "/procurement/transactions/pr-internal/create" ||
+    cleanPath === "/procurement/transactions/pr-internal/add" ||
+    cleanPath === "/pr-internal/create"
+  ) {
+    return { type: "pr-internal-create" };
+  }
+
   // PR Create
   if (
     cleanPath === "/procurement/transactions/purchase-requisition/create" ||
@@ -566,6 +575,13 @@ export function resolveViewStateFromPath(pathname: string, defaultPage: PageKey 
       warehouseId: decodeURIComponent(warehouseCoordMatch[1] || warehouseCoordMatch[2]),
     };
   }
+  const prInternalDetailMatch = cleanPath.match(
+    /^\/(?:procurement\/transactions\/pr-internal|pr-internal)\/details?\/(.+)$/
+  );
+  if (prInternalDetailMatch) {
+    return { type: "pr-internal-detail", code: decodeURIComponent(prInternalDetailMatch[1]) };
+  }
+
   const prDetailMatch = cleanPath.match(
     /^\/(?:procurement\/transactions\/purchase-requisition|pr|purchase-requisition|purchase-requisitions)\/details?\/(.+)$/
   );
@@ -869,6 +885,9 @@ export function resolveInitialViewState(initialPage = "dashboard", initialCode =
   if (initialPage === "warehouse-coordinate-create") return { type: "warehouse-coordinate-create", warehouseId: initialCode || "" };
   if (initialPage === "item-create") return { type: "item-create" };
   if (initialPage === "item-qr") return { type: "item-qr" };
+  if (initialPage === "pr-internal") return { type: "list", page: "pr-internal" };
+  if (initialPage === "pr-internal-create") return { type: "pr-internal-create" };
+  if (initialPage === "pr-internal-detail") return { type: "pr-internal-detail", code: initialCode || "" };
   if (initialPage === "pr-detail") return { type: "pr-detail", code: initialCode || "" };
   if (initialPage === "pr-create") return { type: "pr-create" };
   if (initialPage === "po-detail") return { type: "po-detail", code: initialCode || "" };
@@ -908,6 +927,7 @@ export function resolveActiveSidebarPage(viewState: ViewState): PageKey | null {
   if (viewState.type === "settings") return "settings";
   if (viewState.type === "list") return viewState.page;
   if (viewState.type === "pr-detail" || viewState.type === "pr-create") return "pr";
+  if (viewState.type === "pr-internal-detail" || viewState.type === "pr-internal-create") return "pr-internal";
   if (viewState.type === "po-detail" || viewState.type === "po-create" || viewState.type === "po-close-service") return "po";
   if (viewState.type === "report-detail") return "report";
   if (viewState.type === "warehouse-detail" || viewState.type === "warehouse-create") return "warehouse";

@@ -5,6 +5,8 @@ export { LoginParticleStudioPage } from "./Auth/LoginParticleStudioPage";
 export { EditProfile } from "./Auth/EditProfile";
 export { PurchaseRequisition } from "./Procurement/PurchaseRequest/PurchaseRequisition";
 export { PurchaseRequisitionDetail } from "./Procurement/PurchaseRequest/PurchaseRequisitionDetail";
+export { PrInternalIndex } from "./Procurement/PurchaseRequest/PrInternalIndex";
+export { PrInternalCreate } from "./Procurement/PurchaseRequest/PrInternalCreate";
 export { PurchaseOrder } from "./Procurement/PurchaseOrder/PurchaseOrder";
 export { PurchaseOrderDetail } from "./Procurement/PurchaseOrder/PurchaseOrderDetail";
 export { PurchaseOrderReport } from "./Procurement/Reports/PurchaseOrderReport";

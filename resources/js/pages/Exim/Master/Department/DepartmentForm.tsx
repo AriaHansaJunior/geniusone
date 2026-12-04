@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button } from "../../../../components/ui/Button";
 import { Icon } from "../../../../components/ui/Icon";
 import { CustomSelect } from "../../../../components/ui/CustomSelect";
+import { fetchMasterWarehouses } from "../../../../data/masterApi";
+import { useAuthPermission } from "../../../../context/AuthPermissionContext";
 import type { DepartmentRecord } from "./department-types";
 import type { UnitRecord } from "../Unit/unit-types";
 
@@ -19,12 +21,35 @@ export function DepartmentForm({
   onSave,
 }: DepartmentFormProps) {
   const isEdit = !!initialRecord;
+  const { isSuperAdmin, canAccessSidebarItem } = useAuthPermission();
+  const canEditWarehouse = isSuperAdmin || canAccessSidebarItem("department");
 
   const [sectionName, setSectionName] = useState(
     initialRecord?.sectionName || ""
   );
   const [unitId, setUnitId] = useState(initialRecord?.unitId || "");
+  const [warehouseId, setWarehouseId] = useState(initialRecord?.warehouseId || "");
+  const [warehouses, setWarehouses] = useState<{ id: string; code: string; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchMasterWarehouses()
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return;
+        setWarehouses(
+          list.map((w) => ({
+            id: String(w.id),
+            code: String(w.code || ""),
+            name: String(w.name || ""),
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -51,12 +76,19 @@ export function DepartmentForm({
     setError(null);
     setNotification(null);
 
+    const matchedWh = warehouses.find((w) => w.id === warehouseId);
     const updatedRecord: DepartmentRecord = {
       id: initialRecord ? initialRecord.id : `dept-${Date.now()}`,
       no: initialRecord ? initialRecord.no : 1,
       sectionName: trimmedName,
       unit: units.find((item) => item.id === unitId)?.name || "",
       unitId,
+      warehouseId: warehouseId || "",
+      warehouseName: matchedWh
+        ? matchedWh.code
+          ? `[${matchedWh.code}] ${matchedWh.name}`
+          : matchedWh.name
+        : initialRecord?.warehouseName || "",
       status: initialRecord ? initialRecord.status : true,
     };
 
@@ -156,6 +188,28 @@ export function DepartmentForm({
                 value: unit.id,
                 label: unit.name,
               }))}
+            />
+          </div>
+
+          {/* 3. Warehouse Assignment */}
+          <div className="department-form-group">
+            <label htmlFor="departmentWarehouse" className="department-form-label">
+              Warehouse Assignment
+            </label>
+            <CustomSelect
+              id="departmentWarehouse"
+              searchable
+              disabled={!canEditWarehouse}
+              value={warehouseId}
+              onChange={setWarehouseId}
+              placeholder="Select Warehouse..."
+              options={[
+                { value: "", label: "— None / Not Set —" },
+                ...warehouses.map((wh) => ({
+                  value: wh.id,
+                  label: wh.code ? `[${wh.code}] ${wh.name}` : wh.name,
+                })),
+              ]}
             />
           </div>
         </div>

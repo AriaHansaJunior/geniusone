@@ -481,6 +481,14 @@ export function ItemIndex({
                   </th>
                 )}
 
+                {visibleMap.itemCategory && (
+                  <th className="master-col-mw130">Item Category</th>
+                )}
+
+                {visibleMap.warehouseName && (
+                  <th className="master-col-mw150">Warehouse</th>
+                )}
+
                 {visibleMap.hsCode && (
                   <th
                     className="sortable-th master-col-mw120"
@@ -636,6 +644,26 @@ export function ItemIndex({
 
                       {visibleMap.category && (
                         <td>{safeStr(item.category)}</td>
+                      )}
+
+                      {visibleMap.itemCategory && (
+                        <td>
+                          {item.itemCategory ? (
+                            <span
+                              className={`badge ${
+                                item.itemCategory === "Produksi" ? "badge--blue" : "badge--orange"
+                              }`}
+                            >
+                              {item.itemCategory}
+                            </span>
+                          ) : (
+                            <span className="badge badge--gray">Unclassified</span>
+                          )}
+                        </td>
+                      )}
+
+                      {visibleMap.warehouseName && (
+                        <td>{safeStr(item.warehouseName)}</td>
                       )}
 
                       {visibleMap.hsCode && (

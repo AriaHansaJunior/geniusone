@@ -6,6 +6,8 @@ export const defaultItemColumns: ItemColumnConfig[] = [
   { key: "itemName", label: "Item Name", visible: true, minWidth: 260 },
   { key: "classification", label: "Classification", visible: true, minWidth: 180 },
   { key: "category", label: "Category", visible: true, minWidth: 120 },
+  { key: "itemCategory", label: "Item Category", visible: true, minWidth: 130 },
+  { key: "warehouseName", label: "Warehouse", visible: true, minWidth: 150 },
   { key: "hsCode", label: "HS Code", visible: true, minWidth: 120 },
   { key: "smallestUnit", label: "Usage Unit", visible: true, minWidth: 110 },
   { key: "greatestUnit", label: "Purchase Unit", visible: true, minWidth: 110 },

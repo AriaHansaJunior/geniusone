@@ -584,6 +584,8 @@ export async function fetchMasterDepartments(): Promise<DepartmentRecord[] | nul
     sectionName: r.name || r.section_name || "",
     unit: r.unit?.nama || r.unit?.name || "",
     unitId: r.units_id == null ? "" : String(r.units_id),
+    warehouseId: r.warehouses_id == null ? "" : String(r.warehouses_id),
+    warehouseName: r.warehouse?.name || r.warehouse_name || "",
     status: isTruthyStatus(r.status),
   }));
 }
@@ -591,6 +593,7 @@ export async function fetchMasterDepartments(): Promise<DepartmentRecord[] | nul
 export async function saveDepartmentApi(record: DepartmentRecord, isEdit: boolean): Promise<DepartmentRecord> {
   const payload = {
     units_id: record.unitId || null,
+    warehouses_id: record.warehouseId ? Number(record.warehouseId) : null,
     name: record.sectionName,
     status: record.status ? 1 : 0,
   };
@@ -608,6 +611,8 @@ export async function saveDepartmentApi(record: DepartmentRecord, isEdit: boolea
     sectionName: r.name || record.sectionName,
     unit: r.unit?.nama || r.unit?.name || record.unit,
     unitId: r.units_id == null ? record.unitId || "" : String(r.units_id),
+    warehouseId: r.warehouses_id == null ? record.warehouseId || "" : String(r.warehouses_id),
+    warehouseName: r.warehouse?.name || r.warehouse_name || record.warehouseName || "",
     status: isTruthyStatus(r.status ?? record.status),
   };
 }
@@ -990,6 +995,14 @@ function mapApiItemToRecord(r: any, idx = 0): ItemRecord {
     style: r.style?.name || r.style_name || "-",
     customReport: r.customs_report?.name || r.customsReport?.name || r.custom_report || "-",
     itemType: r.item_type?.name || r.itemType?.name || undefined,
+    itemCategory: (() => {
+      const rawCat = String(r.item_category ?? r.itemCategory ?? r.production_category ?? "").trim().toLowerCase();
+      if (rawCat.includes("non")) return "Non-Produksi";
+      if (rawCat.includes("prod")) return "Produksi";
+      return "";
+    })(),
+    warehouses_id: r.warehouses_id ? Number(r.warehouses_id) : undefined,
+    warehouseName: r.warehouse?.name || r.warehouse_name || "",
     unitConversion: r.unit_conversion !== undefined && r.unit_conversion !== null ? Number(r.unit_conversion) : 1,
     netto: r.netto !== undefined && r.netto !== null ? Number(r.netto) : 0,
     size: r.size || "-",
@@ -1037,6 +1050,8 @@ export async function saveItemApi(record: ItemRecord, isEdit: boolean): Promise<
     facilities_id: record.facilities_id ? Number(record.facilities_id) : undefined,
     origins_id: record.origins_id ? Number(record.origins_id) : undefined,
     item_types_id: record.item_types_id ? Number(record.item_types_id) : undefined,
+    item_category: record.itemCategory || undefined,
+    warehouses_id: record.warehouses_id ? Number(record.warehouses_id) : undefined,
     units_of_measurements_id: record.units_of_measurements_id ? Number(record.units_of_measurements_id) : undefined,
     smallest_unit_id: record.smallest_unit_id ? Number(record.smallest_unit_id) : undefined,
     greatest_unit_id: record.greatest_unit_id ? Number(record.greatest_unit_id) : null,

@@ -71,6 +71,7 @@ export const navigationConfig: NavSection[] = [
         label: "Transactions",
         items: [
           { id: "pr", label: "Purchase Requisition", path: "/procurement/transactions/purchase-requisition" },
+          { id: "pr-internal", label: "PR Internal", path: "/procurement/transactions/pr-internal" },
           { id: "po", label: "Purchase Order", path: "/procurement/transactions/purchase-order" },
         ],
       },
@@ -244,6 +245,7 @@ export const ALL_SIDEBAR_MENU_ITEMS: SidebarMenuItemDescriptor[] = [
 
   // Procurement - Transactions
   { id: "pr", label: "Purchase Requisition", section: "Procurement", group: "Transactions" },
+  { id: "pr-internal", label: "PR Internal", section: "Procurement", group: "Transactions" },
   { id: "po", label: "Purchase Order", section: "Procurement", group: "Transactions" },
 
   // Procurement - Reports

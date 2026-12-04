@@ -6,13 +6,19 @@ import { Icon } from "../../../../components/ui/Icon";
 import { CustomSelect } from "../../../../components/ui/CustomSelect";
 import { TableLoadingRow } from "../../../../components/ui/LoadingBuffer";
 import { itemCategories, itemClassifications } from "./item-data";
-import type { ItemRecord } from "./item-types";
+import {
+  resolveItemProductionCategory,
+  type ItemProductionCategory,
+  type ItemRecord,
+} from "./item-types";
 
 interface ItemPickerModalProps {
   isOpen: boolean;
   items: ItemRecord[];
   isLoading?: boolean;
   alreadySelectedCodes?: string[];
+  requiredCategory?: ItemProductionCategory;
+  showClassificationBadge?: boolean;
   onAddItems: (selectedItems: ItemRecord[]) => void;
   onClose: () => void;
 }
@@ -22,21 +28,38 @@ export function ItemPickerModal({
   items,
   isLoading = false,
   alreadySelectedCodes = [],
+  requiredCategory,
+  showClassificationBadge = true,
   onAddItems,
   onClose,
 }: ItemPickerModalProps) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All Categories");
   const [classification, setClassification] = useState("All Classifications");
+  const [itemCategoryFilter, setItemCategoryFilter] = useState<string>("All Types");
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [selectedCodes, setSelectedCodes] = useState<Set<string>>(new Set());
+
+  const hasClassifiedItems = useMemo(
+    () => items.some((it) => resolveItemProductionCategory(it) !== "Unclassified"),
+    [items]
+  );
 
   // Filter items
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       // Exclude already added items
       if (alreadySelectedCodes.includes(item.itemCode)) {
+        return false;
+      }
+
+      const resolvedCat = resolveItemProductionCategory(item);
+      if (requiredCategory && hasClassifiedItems && resolvedCat !== requiredCategory) {
+        return false;
+      }
+
+      if (!requiredCategory && itemCategoryFilter !== "All Types" && resolvedCat !== itemCategoryFilter) {
         return false;
       }
 
@@ -63,7 +86,7 @@ export function ItemPickerModal({
 
       return true;
     });
-  }, [items, alreadySelectedCodes, category, classification, search]);
+  }, [items, alreadySelectedCodes, requiredCategory, hasClassifiedItems, itemCategoryFilter, category, classification, search]);
 
   // Pagination
   const totalRecords = filteredItems.length;
@@ -169,6 +192,22 @@ export function ItemPickerModal({
               }}
               options={itemCategories.map((cat) => ({ value: cat, label: cat }))}
             />
+
+            {!requiredCategory && (
+              <CustomSelect
+                className="item-picker-custom-select"
+                value={itemCategoryFilter}
+                onChange={(val) => {
+                  setItemCategoryFilter(val);
+                  setCurrentPage(1);
+                }}
+                options={[
+                  { value: "All Types", label: "All Item Types" },
+                  { value: "Produksi", label: "Produksi" },
+                  { value: "Non-Produksi", label: "Non-Produksi" },
+                ]}
+              />
+            )}
           </div>
 
           <div className="item-picker-actions-group">
@@ -190,6 +229,11 @@ export function ItemPickerModal({
         </div>
 
         {/* Items Table Container */}
+        {requiredCategory && !hasClassifiedItems && items.length > 0 && (
+          <div className="item-picker-classification-notice">
+            Showing available master items — backend item classification (<code>Produksi</code> / <code>Non-Produksi</code>) is not yet populated by the API.
+          </div>
+        )}
         <div className="item-picker-table-wrapper">
           <table className="data-table item-picker-table">
             <thead>
@@ -227,6 +271,7 @@ export function ItemPickerModal({
                 <th className="master-col-w75">Unit</th>
                 <th className="master-col-w110">Category</th>
                 <th className="master-col-w160">Classification</th>
+                {showClassificationBadge && <th className="master-col-w110">Item Type</th>}
                 <th className="master-col-w100">Brand</th>
                 <th className="master-col-w120">Fas / Non Fas</th>
                 <th className="master-col-w140-right">Stock</th>
@@ -274,6 +319,20 @@ export function ItemPickerModal({
                       <td>{item.smallestUnitCode}</td>
                       <td>{item.category || "-"}</td>
                       <td>{item.classification}</td>
+                      {showClassificationBadge && (
+                        <td>
+                          {(() => {
+                            const cat = resolveItemProductionCategory(item);
+                            const badgeCls =
+                              cat === "Produksi"
+                                ? "badge--blue"
+                                : cat === "Non-Produksi"
+                                  ? "badge--orange"
+                                  : "badge--gray";
+                            return <span className={`badge ${badgeCls}`}>{cat}</span>;
+                          })()}
+                        </td>
+                      )}
                       <td>{item.brand}</td>
                       <td>
                         <span

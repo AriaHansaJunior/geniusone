@@ -3,6 +3,8 @@ import { WarehouseOperationalReport } from "../pages/Warehouse/Report/WarehouseO
 import {
   Dashboard,
   PurchaseRequisition,
+  PrInternalIndex,
+  PrInternalCreate,
   PurchaseOrder,
   PurchaseOrderReport,
   PurchaseRequisitionReport,
@@ -186,6 +188,8 @@ export interface AppViewRendererProps {
     rnNumber?: string
   ) => void;
   handleNavigatePrCreate: () => void;
+  handleNavigatePrInternalCreate: () => void;
+  handleNavigatePrInternalDetail: (identifier: string) => void;
   handleNavigatePoCreate: () => void;
   handleNavigateReceiveNoteDetail: (rnNumber: string) => void;
   handleNavigateReceiveNoteReturnDetail: (rnNumber: string) => void;
@@ -428,6 +432,8 @@ export function AppViewRenderer({
   handleNavigateDetail,
   handleNavigateCreate,
   handleNavigatePrCreate,
+  handleNavigatePrInternalCreate,
+  handleNavigatePrInternalDetail,
   handleNavigatePoCreate,
   handleNavigateReceiveNoteDetail,
   handleNavigateReceiveNoteReturnDetail,
@@ -703,6 +709,15 @@ export function AppViewRenderer({
           onCreate={handleNavigatePrCreate}
           onDetail={(row: TableRow) =>
             handleNavigateDetail("pr", row._rawNumber || row._rawPr || row._id || "")
+          }
+        />
+      )}
+
+      {viewState.type === "list" && viewState.page === "pr-internal" && (
+        <PrInternalIndex
+          onCreate={handleNavigatePrInternalCreate}
+          onDetail={(row: TableRow) =>
+            handleNavigatePrInternalDetail(row._rawNumber || row._rawPr || row._id || "")
           }
         />
       )}
@@ -1234,6 +1249,15 @@ export function AppViewRenderer({
         />
       )}
 
+      {viewState.type === "pr-internal-detail" && (
+        <PurchaseRequisitionDetail
+          code={viewState.code}
+          isInternalView={true}
+          onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
+          onNavigateDetail={handleNavigateDetail}
+        />
+      )}
+
       {viewState.type === "po-detail" && (
         <PurchaseOrderDetail
           code={viewState.code}
@@ -1438,8 +1462,18 @@ export function AppViewRenderer({
         <PurchaseRequisitionCreate
           availableJobNumbers={jobNumberRecords.map((j) => j.jobNumber)}
           availableItems={itemRecords}
+          onSwitchToInternal={handleNavigatePrInternalCreate}
           onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
           onSaveSuccess={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
+        />
+      )}
+
+      {viewState.type === "pr-internal-create" && (
+        <PrInternalCreate
+          availableItems={itemRecords}
+          onSwitchToProduction={handleNavigatePrCreate}
+          onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
+          onSaveSuccess={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
         />
       )}
 

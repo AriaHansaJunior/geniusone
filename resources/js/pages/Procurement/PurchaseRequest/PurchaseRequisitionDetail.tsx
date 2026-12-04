@@ -27,12 +27,14 @@ import { LoadingBuffer } from "../../../components/ui/LoadingBuffer";
 
 interface PurchaseRequisitionDetailProps {
   code: string;
+  isInternalView?: boolean;
   onBack: () => void;
   onNavigateDetail?: (type: "pr" | "po" | "report" | "warehouse", code: string) => void;
 }
 
 export function PurchaseRequisitionDetail({
   code,
+  isInternalView = false,
   onBack,
   onNavigateDetail,
 }: PurchaseRequisitionDetailProps) {
@@ -574,7 +576,7 @@ export function PurchaseRequisitionDetail({
               <div className="detail-breadcrumb-trail">
                 <a onClick={onBack}>Procurement</a>
                 <span>/</span>
-                <a onClick={onBack}>Purchase Requisition</a>
+                <a onClick={onBack}>{isInternalView ? "PR Internal" : "Purchase Requisition"}</a>
                 <span>/</span>
                 <span className="current">{docNumber}</span>
               </div>

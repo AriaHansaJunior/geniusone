@@ -1,3 +1,19 @@
+export type ItemProductionCategory = "Produksi" | "Non-Produksi";
+
+export function resolveItemProductionCategory(
+  item?: Pick<ItemRecord, "itemCategory" | "itemType"> | null
+): ItemProductionCategory | "Unclassified" {
+  const raw = String(item?.itemCategory || item?.itemType || "").trim().toLowerCase();
+  if (!raw || raw === "-" || raw === "—") return "Unclassified";
+  if (raw.includes("non-prod") || raw.includes("non prod") || raw.includes("non_prod") || raw.includes("internal")) {
+    return "Non-Produksi";
+  }
+  if (raw.includes("produksi") || raw.includes("production")) {
+    return "Produksi";
+  }
+  return "Unclassified";
+}
+
 export interface ItemRecord {
   id: string;
   no: number;
@@ -6,6 +22,9 @@ export interface ItemRecord {
   itemName: string;
   classification: string;
   category: string;
+  itemCategory?: ItemProductionCategory | "";
+  warehouseName?: string;
+  warehouses_id?: number;
   hsCode?: string;
   smallestUnitCode: string;
   smallestUnitName: string;
@@ -56,6 +75,8 @@ export type ItemColumnKey =
   | "itemName"
   | "classification"
   | "category"
+  | "itemCategory"
+  | "warehouseName"
   | "hsCode"
   | "smallestUnit"
   | "greatestUnit"

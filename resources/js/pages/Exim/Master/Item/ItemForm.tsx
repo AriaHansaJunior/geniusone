@@ -3,8 +3,8 @@ import { Button } from "../../../../components/ui/Button";
 import { Icon } from "../../../../components/ui/Icon";
 import { CustomSelect } from "../../../../components/ui/CustomSelect";
 import { LoadingBuffer } from "../../../../components/ui/LoadingBuffer";
-import { fetchMasterLookupsApi, fetchMasterStyles } from "../../../../data/masterApi";
-import type { ItemRecord } from "./item-types";
+import { fetchMasterLookupsApi, fetchMasterStyles, fetchMasterWarehouses } from "../../../../data/masterApi";
+import type { ItemProductionCategory, ItemRecord } from "./item-types";
 
 interface ItemFormProps {
   initialRecord?: ItemRecord | null;
@@ -33,6 +33,7 @@ interface ItemLookupState {
   origins: LookupOption[];
   groupScrapItems: LookupOption[];
   specifications: LookupOption[];
+  warehouses: LookupOption[];
 }
 
 const EMPTY_LOOKUPS: ItemLookupState = {
@@ -49,6 +50,7 @@ const EMPTY_LOOKUPS: ItemLookupState = {
   origins: [],
   groupScrapItems: [],
   specifications: [],
+  warehouses: [],
 };
 
 const normStr = (v?: string | null) => (v ?? "").trim().toLowerCase();
@@ -139,6 +141,12 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
   const [itemTypesId, setItemTypesId] = useState<number | undefined>(
     initialRecord?.item_types_id
   );
+  const [itemCategory, setItemCategory] = useState<ItemProductionCategory | "">(
+    initialRecord?.itemCategory || ""
+  );
+  const [warehousesId, setWarehousesId] = useState<number | undefined>(
+    initialRecord?.warehouses_id
+  );
 
   // Units & conversion
   const [smallestUnitId, setSmallestUnitId] = useState<number | undefined>(
@@ -196,8 +204,8 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
     let cancelled = false;
     setLoadingLookups(true);
 
-    Promise.all([fetchMasterLookupsApi(), fetchMasterStyles()])
-      .then(([data, stylesData]) => {
+    Promise.all([fetchMasterLookupsApi(), fetchMasterStyles(), fetchMasterWarehouses()])
+      .then(([data, stylesData, warehousesData]) => {
         if (cancelled) return;
         const d = data || {};
         const next: ItemLookupState = {
@@ -216,6 +224,9 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
           origins: Array.isArray(d.origins) ? d.origins : [],
           groupScrapItems: Array.isArray(d.group_scrap_items) ? d.group_scrap_items : [],
           specifications: Array.isArray(d.specifications) ? d.specifications : [],
+          warehouses: Array.isArray(warehousesData)
+            ? warehousesData.map((w) => ({ id: Number(w.id), code: w.code, name: w.name }))
+            : [],
         };
         setLookups(next);
 
@@ -378,6 +389,17 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
     [lookups.itemTypes]
   );
 
+  const warehouseOptions = useMemo(
+    () => [
+      { value: "", label: "— None / Not Set —" },
+      ...lookups.warehouses.map((w) => ({
+        value: String(w.id),
+        label: w.code ? `[${w.code}] ${w.name}` : w.name,
+      })),
+    ],
+    [lookups.warehouses]
+  );
+
   const uomOptions = useMemo(
     () =>
       lookups.uoms.map((u) => ({
@@ -508,6 +530,7 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
     const originObj = lookups.origins.find((o) => o.id === originsId);
     const scrapObj = lookups.groupScrapItems.find((g) => g.id === groupScrapItemsId);
     const specObj = lookups.specifications.find((s) => s.id === specificationsId);
+    const whObj = lookups.warehouses.find((w) => w.id === warehousesId);
 
     const facLabel = (facObj?.name || initialRecord?.facility || "FASILITAS").toUpperCase();
     const facilityDisplay: "FASILITAS" | "NON FASILITAS" = facLabel.includes("NON")
@@ -536,6 +559,9 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
       style: styleObj?.name || "No Style",
       customReport: crObj?.name || "-",
       itemType: itObj?.name || "-",
+      itemCategory: itemCategory || "",
+      warehouses_id: warehousesId,
+      warehouseName: whObj ? (whObj.code ? `[${whObj.code}] ${whObj.name}` : whObj.name) : initialRecord?.warehouseName || "",
       unitConversion: Number.isFinite(conversionRate) && conversionRate > 0 ? conversionRate : 1,
       netto: Number.isFinite(netto) && netto >= 0 ? netto : 0,
       size: size.trim() || "-",
@@ -795,6 +821,38 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
                 placeholder={loadingLookups ? "Loading item types..." : "Select item type..."}
                 disabled={loadingLookups}
                 options={itemTypeOptions}
+              />
+            </div>
+
+            <div className="item-form-group">
+              <label htmlFor="itemProductionCategory" className="item-form-label">
+                Item Classification (Produksi / Non-Produksi)
+              </label>
+              <CustomSelect
+                id="itemProductionCategory"
+                value={itemCategory}
+                onChange={(val) => setItemCategory(val as ItemProductionCategory | "")}
+                placeholder="Select Produksi / Non-Produksi..."
+                options={[
+                  { value: "", label: "— Not Classified —" },
+                  { value: "Produksi", label: "Produksi" },
+                  { value: "Non-Produksi", label: "Non-Produksi" },
+                ]}
+              />
+            </div>
+
+            <div className="item-form-group">
+              <label htmlFor="itemWarehouse" className="item-form-label">
+                Warehouse Assignment
+              </label>
+              <CustomSelect
+                id="itemWarehouse"
+                searchable
+                value={warehousesId ? String(warehousesId) : ""}
+                onChange={(val) => setWarehousesId(val ? Number(val) : undefined)}
+                placeholder={loadingLookups ? "Loading warehouses..." : "Select warehouse..."}
+                disabled={loadingLookups}
+                options={warehouseOptions}
               />
             </div>
           </div>

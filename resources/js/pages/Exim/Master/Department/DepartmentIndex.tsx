@@ -126,12 +126,13 @@ export function DepartmentIndex({
     }
 
     try {
-      const headers = ["No", "Section Name", "Unit", "Status"];
+      const headers = ["No", "Section Name", "Unit", "Warehouse", "Status"];
 
       const rows = sortedRecords.map((row, index) => [
         index + 1,
         row.sectionName || "",
         row.unit || "",
+        row.warehouseName || "",
         row.status ? "Active" : "Inactive",
       ]);
 
@@ -249,6 +250,13 @@ export function DepartmentIndex({
                     {renderSortIndicator("unit")}
                   </th>
                   <th
+                    className="sortable-th master-col-mw180"
+                    onClick={() => handleToggleSort("warehouseName")}
+                  >
+                    <span>Warehouse</span>
+                    {renderSortIndicator("warehouseName")}
+                  </th>
+                  <th
                     className="sortable-th master-col-status-sm"
                     onClick={() => handleToggleSort("status")}
                   >
@@ -260,7 +268,7 @@ export function DepartmentIndex({
               </thead>
               <tbody>
                 {isLoading && paginatedRecords.length === 0 ? (
-                  <TableLoadingRow colSpan={5} label="Loading Departments & Sections..." />
+                  <TableLoadingRow colSpan={6} label="Loading Departments & Sections..." />
                 ) : paginatedRecords.length > 0 ? (
                   paginatedRecords.map((item, index) => {
                     const rowNumber =
@@ -280,6 +288,11 @@ export function DepartmentIndex({
                         {/* 3. Unit */}
                         <td className="department-unit-cell">
                           {item.unit || "-"}
+                        </td>
+
+                        {/* 4. Warehouse */}
+                        <td className="department-unit-cell">
+                          {item.warehouseName || "-"}
                         </td>
 
                         {/* 4. Status Toggle */}
@@ -303,7 +316,7 @@ export function DepartmentIndex({
                   })
                 ) : (
                   <tr>
-                      <td colSpan={5} className="empty-table-cell">
+                      <td colSpan={6} className="empty-table-cell">
                         <div className="empty">
                           <div className="empty__icon">
                             <Icon name="search" />

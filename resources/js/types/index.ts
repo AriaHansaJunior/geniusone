@@ -95,6 +95,8 @@ export type PageKey =
   | "group-scrap-item"
   | "specification"
   // Transaction create keys
+  | "pr-internal"
+  | "pr-internal-create"
   | "pr-create"
   | "po-create"
   // Exim other
@@ -153,6 +155,8 @@ export type ViewState =
   | { type: "dashboard" }
   | { type: "list"; page: PageKey }
   | { type: "pr-detail"; code: string }
+  | { type: "pr-internal-detail"; code: string }
+  | { type: "pr-internal-create" }
   | { type: "po-detail"; code: string }
   | { type: "po-close-service"; code: string }
   | { type: "pr-create" }
