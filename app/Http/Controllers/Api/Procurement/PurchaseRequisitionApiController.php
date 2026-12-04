@@ -22,6 +22,26 @@ use InvalidArgumentException;
 
 class PurchaseRequisitionApiController extends Controller
 {
+    public function internalIndex(Request $request)
+    {
+        $request->merge([
+            'pr_category' => PurchaseRequisition::CATEGORY_INTERNAL,
+            'is_internal' => 1,
+        ]);
+
+        return $this->index($request);
+    }
+
+    public function internalStore(Request $request)
+    {
+        $request->merge([
+            'pr_category' => PurchaseRequisition::CATEGORY_INTERNAL,
+            'is_internal' => true,
+        ]);
+
+        return $this->store($request);
+    }
+
     /**
      * List Purchase Requisitions.
      */
@@ -32,12 +52,23 @@ class PurchaseRequisitionApiController extends Controller
             'section',
             'creatorUser',
             'items.item.unitOfMeasurement',
+            'items.item.defaultWarehouse',
             'items.jobNumberModel',
             'items.item.facility',
             'items.closedByUser',
             'items.orderItems.purchaseOrder',
             'approvals.user',
         ]);
+
+        if ($request->filled('pr_category')) {
+            $cat = strtoupper(trim((string) $request->query('pr_category', $request->input('pr_category'))));
+            if (in_array($cat, [PurchaseRequisition::CATEGORY_STANDARD, PurchaseRequisition::CATEGORY_INTERNAL], true)) {
+                $query->where('pr_category', $cat);
+            }
+        } elseif ($request->has('is_internal') && $request->query('is_internal') !== '') {
+            $isInt = filter_var($request->query('is_internal'), FILTER_VALIDATE_BOOLEAN);
+            $query->where('is_internal', $isInt);
+        }
 
         if ($request->filled('search')) {
             $s = $request->search;
@@ -165,6 +196,13 @@ class PurchaseRequisitionApiController extends Controller
                     'closed_by' => $it->closedByUser?->name,
                     'facility' => $facilityName,
                     'facility_status' => $facilityName,
+                    'usage_type' => $it->usage_type ?: ($it->item?->resolvedUsageType() ?? Item::USAGE_PRODUCTION),
+                    'is_production' => $it->is_production !== null ? (bool) $it->is_production : ($it->item?->isProductionItem() ?? true),
+                    'usage_label' => ($it->is_production !== null ? (bool) $it->is_production : ($it->item?->isProductionItem() ?? true))
+                        ? 'Produksi'
+                        : 'Non-Produksi',
+                    'default_warehouse_id' => $it->item?->warehouses_id,
+                    'default_warehouse_name' => $it->item?->defaultWarehouse?->name,
                 ];
             })->toArray();
 
@@ -202,6 +240,13 @@ class PurchaseRequisitionApiController extends Controller
                 '_items' => $lineItems,
                 'no' => $idx + 1,
                 'prNumber' => $pr->pr_number,
+                'pr_category' => $pr->pr_category ?? ($pr->isInternalPr() ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD),
+                'is_internal' => $pr->isInternalPr(),
+                'purpose_label' => $pr->purpose_label,
+                'item_usage_summary' => [
+                    'production_count' => collect($lineItems)->where('is_production', true)->count(),
+                    'non_production_count' => collect($lineItems)->where('is_production', false)->count(),
+                ],
                 'date' => $this->safeFormatDate($pr->date, 'd-M-Y', $pr->created_at?->format('d-M-Y') ?? '-'),
                 'dueDate' => $this->safeFormatDate($pr->due_date),
                 'job_number_id' => $firstItem?->job_number_id,
@@ -276,6 +321,7 @@ class PurchaseRequisitionApiController extends Controller
             'section',
             'creatorUser',
             'items.item.unitOfMeasurement',
+            'items.item.defaultWarehouse',
             'items.jobNumberModel',
             'items.item.facility',
             'items.closedByUser',
@@ -342,6 +388,13 @@ class PurchaseRequisitionApiController extends Controller
                 'closed_by' => $it->closedByUser?->name,
                 'facility' => $facilityName,
                 'facility_status' => $facilityName,
+                'usage_type' => $it->usage_type ?: ($it->item?->resolvedUsageType() ?? Item::USAGE_PRODUCTION),
+                'is_production' => $it->is_production !== null ? (bool) $it->is_production : ($it->item?->isProductionItem() ?? true),
+                'usage_label' => ($it->is_production !== null ? (bool) $it->is_production : ($it->item?->isProductionItem() ?? true))
+                    ? 'Produksi'
+                    : 'Non-Produksi',
+                'default_warehouse_id' => $it->item?->warehouses_id,
+                'default_warehouse_name' => $it->item?->defaultWarehouse?->name,
             ];
         })->toArray();
 
@@ -398,6 +451,13 @@ class PurchaseRequisitionApiController extends Controller
             '_type' => 'pr',
             'prNumber' => $pr->pr_number,
             '_rawNumber' => $pr->pr_number,
+            'pr_category' => $pr->pr_category ?? ($pr->isInternalPr() ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD),
+            'is_internal' => $pr->isInternalPr(),
+            'purpose_label' => $pr->purpose_label,
+            'item_usage_summary' => [
+                'production_count' => collect($lineItems)->where('is_production', true)->count(),
+                'non_production_count' => collect($lineItems)->where('is_production', false)->count(),
+            ],
             'status' => $detailStatus,
             '_rawStatus' => $detailStatus,
             'poNumber' => $poNumberStr,
@@ -634,12 +694,24 @@ class PurchaseRequisitionApiController extends Controller
         $date = $this->safeToDatabaseDate($request->input('date'), now()->format('Y-m-d'));
         $dueDate = $this->safeToDatabaseDate($request->input('due_date'), now()->addDays(14)->format('Y-m-d'));
         $attachmentPath = $this->resolveAttachmentPath($request);
+        $isInternalPr = $request->boolean('is_internal')
+            || PurchaseRequisition::isInternalCategoryValue(
+                $request->input('pr_category'),
+                $request->input('pr_type', $request->input('requisition_type'))
+            );
+        $prCategory = $isInternalPr ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD;
+        $purposeLabel = $request->filled('purpose_label')
+            ? trim((string) $request->input('purpose_label'))
+            : ($isInternalPr ? 'Non-Production Internal Procurement' : null);
 
         try {
-            $processedItems = $this->resolvePrItemsPayload($request, $rawItems, $dueDate);
+            $processedItems = $this->resolvePrItemsPayload($request, $rawItems, $dueDate, $isInternalPr);
             $pr = GeniusOneBackend::pr()->createPr(
                 [
                     'pr_number' => $prNumber,
+                    'pr_category' => $prCategory,
+                    'is_internal' => $isInternalPr,
+                    'purpose_label' => $purposeLabel,
                     'departments_id' => $deptId,
                     'sections_id' => $secId,
                     'date' => $date,
@@ -662,8 +734,10 @@ class PurchaseRequisitionApiController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Purchase Requisition created successfully',
-            'data' => $pr->load(['department', 'section', 'items.item', 'items.jobNumberModel']),
+            'message' => $isInternalPr
+                ? 'PR Internal created successfully'
+                : 'Purchase Requisition created successfully',
+            'data' => $pr->load(['department', 'section', 'items.item.defaultWarehouse', 'items.jobNumberModel']),
         ], 201);
     }
 
@@ -687,7 +761,19 @@ class PurchaseRequisitionApiController extends Controller
                 : $pr->sections_id;
 
             $dueDate = $this->safeToDatabaseDate($request->input('due_date'), $pr->due_date ?? now()->addDays(14)->format('Y-m-d'));
+            $isInternalPr = $request->has('is_internal') || $request->filled('pr_category') || $request->filled('pr_type') || $request->filled('requisition_type')
+                ? ($request->boolean('is_internal')
+                    || PurchaseRequisition::isInternalCategoryValue(
+                        $request->input('pr_category'),
+                        $request->input('pr_type', $request->input('requisition_type'))
+                    ))
+                : $pr->isInternalPr();
             $headerData = [
+                'pr_category' => $isInternalPr ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD,
+                'is_internal' => $isInternalPr,
+                'purpose_label' => $request->has('purpose_label')
+                    ? ($request->filled('purpose_label') ? trim((string) $request->input('purpose_label')) : null)
+                    : $pr->purpose_label,
                 'departments_id' => $deptId,
                 'sections_id' => $secId,
                 'date' => $this->safeToDatabaseDate($request->input('date'), $pr->date ?? now()->format('Y-m-d')),
@@ -700,13 +786,13 @@ class PurchaseRequisitionApiController extends Controller
                 $headerData['attachment_file'] = $attachmentPath;
             }
 
-            $processedItems = [];
+            $processedItems = null;
             if ($request->has('items')) {
                 $rawItems = $request->input('items', []);
                 if (empty($rawItems) || ! is_array($rawItems)) {
                     throw new InvalidArgumentException('At least one item is required.');
                 }
-                $processedItems = $this->resolvePrItemsPayload($request, $rawItems, $dueDate);
+                $processedItems = $this->resolvePrItemsPayload($request, $rawItems, $dueDate, $isInternalPr);
             }
 
             $updatedPr = GeniusOneBackend::pr()->updateRequisition($pr->id, $headerData, $processedItems, $userId);
@@ -844,7 +930,7 @@ class PurchaseRequisitionApiController extends Controller
     /**
      * Resolve and validate PR line items strictly against Master Item & Job Number records.
      */
-    private function resolvePrItemsPayload(Request $request, array $rawItems, string $dueDate): array
+    private function resolvePrItemsPayload(Request $request, array $rawItems, string $dueDate, bool $isInternalPr = false): array
     {
         $prGeneralNote = trim((string) ($request->input('note') ?? $request->input('purpose') ?? ''));
         $headerJobId = $request->input('job_number_id');
@@ -858,21 +944,47 @@ class PurchaseRequisitionApiController extends Controller
 
             $itemModel = null;
             if (! empty($it['items_id']) && is_numeric($it['items_id'])) {
-                $itemModel = Item::find((int) $it['items_id']);
+                $itemModel = Item::with('defaultWarehouse')->find((int) $it['items_id']);
             }
             if (! $itemModel && (! empty($it['itemCode']) || ! empty($it['code']) || ! empty($it['item_code']))) {
                 $code = trim((string) ($it['itemCode'] ?? $it['code'] ?? $it['item_code']));
-                $itemModel = Item::where('code', $code)->first();
+                $itemModel = Item::with('defaultWarehouse')->where('code', $code)->first();
             }
             if (! $itemModel && (! empty($it['itemName']) || ! empty($it['name']) || ! empty($it['item_name']))) {
                 $name = trim((string) ($it['itemName'] ?? $it['name'] ?? $it['item_name']));
-                $itemModel = Item::where('name', $name)
+                $itemModel = Item::with('defaultWarehouse')->where('name', $name)
                     ->orWhere('name', 'like', "%{$name}%")
                     ->first();
             }
 
             if (! $itemModel) {
                 throw new InvalidArgumentException('Item at row '.($idx + 1).' was not found in Item Master.');
+            }
+
+            $masterUsage = $itemModel->resolvedUsageType();
+            if (array_key_exists('usage_type', $it) || array_key_exists('is_production', $it)) {
+                $requestedIsProd = array_key_exists('is_production', $it)
+                    ? filter_var($it['is_production'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
+                    : null;
+                $requestedUsage = Item::normalizeUsageType($it['usage_type'] ?? null, $requestedIsProd);
+                if ($requestedUsage !== $masterUsage) {
+                    $masterLabel = $masterUsage === Item::USAGE_PRODUCTION ? 'Production (Produksi)' : 'Non-Production (Non-Produksi)';
+                    throw new InvalidArgumentException(
+                        "Item '{$itemModel->name}' at row ".($idx + 1)." is locked to {$masterLabel} in Master Item."
+                    );
+                }
+            }
+
+            if ($isInternalPr && $masterUsage !== Item::USAGE_NON_PRODUCTION) {
+                throw new InvalidArgumentException(
+                    "Item '{$itemModel->name}' at row ".($idx + 1).' is a Production item and cannot be ordered via PR Internal (Non-Production only).'
+                );
+            }
+
+            if (! $isInternalPr && $masterUsage === Item::USAGE_NON_PRODUCTION) {
+                throw new InvalidArgumentException(
+                    "Item '{$itemModel->name}' at row ".($idx + 1).' is a Non-Production item and must be ordered via PR Internal.'
+                );
             }
 
             $qty = (float) ($it['quantity'] ?? 0);
@@ -895,6 +1007,8 @@ class PurchaseRequisitionApiController extends Controller
             $itemRemark = trim((string) ($it['remark'] ?? $it['note'] ?? $prGeneralNote));
             $processedItems[] = [
                 'items_id' => $itemModel->id,
+                'usage_type' => $masterUsage,
+                'is_production' => $masterUsage === Item::USAGE_PRODUCTION,
                 'job_number_id' => $resolvedJob?->id,
                 'job_number' => $resolvedJob ? ($resolvedJob->code ?: $resolvedJob->name) : ($jobText && $jobText !== '—' ? trim((string) $jobText) : null),
                 'quantity' => $qty,

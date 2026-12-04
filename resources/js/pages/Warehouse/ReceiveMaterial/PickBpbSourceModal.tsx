@@ -18,6 +18,7 @@ interface PickBpbSourceModalProps {
   approvedPos: any[];
   existingBpbs: any[];
   warehouses: any[];
+  masterItems?: any[];
   onAddItems: (params: {
     sourceType: BpbSourceType;
     sourceNumber: string;
@@ -39,6 +40,7 @@ interface SelectableBpbItem {
   orderedQty: number;
   receiveQty: number;
   unit: string;
+  defaultWarehouse?: string;
   purpose: string;
 }
 
@@ -79,6 +81,7 @@ export function PickBpbSourceModal({
   approvedPos,
   existingBpbs,
   warehouses,
+  masterItems = [],
   onAddItems,
 }: PickBpbSourceModalProps) {
   const [sourceType, setSourceType] = useState<BpbSourceType>(defaultSourceType);
@@ -196,6 +199,40 @@ export function PickBpbSourceModal({
   const selectableItems: SelectableBpbItem[] = useMemo(() => {
     if (!selectedDocNumber || !selectedDocRecord) return [];
 
+    const resolveWarehouse = (lineObj: any, masterObj?: any, codeVal?: string, nameVal?: string): string | undefined => {
+      const explicitName =
+        lineObj?.default_warehouse_name ||
+        masterObj?.warehouse_name ||
+        masterObj?.defaultWarehouse?.name ||
+        masterObj?.default_warehouse?.name ||
+        masterObj?.warehouse?.name;
+      if (explicitName) return String(explicitName);
+
+      const whId = lineObj?.default_warehouse_id || masterObj?.warehouses_id;
+      if (whId) {
+        const foundWh = warehouses.find((w: any) => Number(w.id) === Number(whId));
+        if (foundWh?.name) return String(foundWh.name);
+      }
+
+      const normCode = String(codeVal || "").trim().toLowerCase();
+      const normName = String(nameVal || "").trim().toLowerCase();
+      const matched = masterItems.find(
+        (m: any) =>
+          (normCode && normCode !== "—" && String(m.code || m.itemCode || "").trim().toLowerCase() === normCode) ||
+          (normName && String(m.name || m.itemName || "").trim().toLowerCase() === normName)
+      );
+      if (matched) {
+        const whName =
+          matched.warehouse_name ||
+          matched.warehouse?.name ||
+          matched.defaultWarehouse?.name ||
+          matched.default_warehouse?.name ||
+          warehouses.find((w: any) => Number(w.id) === Number(matched.warehouses_id))?.name;
+        if (whName) return String(whName);
+      }
+      return undefined;
+    };
+
     if (sourceType === "RN") {
       const rnItems =
         Array.isArray(selectedDocRecord.items) && selectedDocRecord.items.length > 0
@@ -210,19 +247,22 @@ export function PickBpbSourceModal({
         const prDoc = prItem?.purchase_request || prItem?.purchaseRequest;
         const itemMaster = poItem?.item || prItem?.item;
         const qty = Number(it.net_quantity ?? it.gross_quantity ?? it.quantity ?? it.receiveQty ?? it.suratJalanQty ?? 1) || 1;
+        const itemName = it.item_name || it.itemName || it.item || itemMaster?.name || "Material Item";
+        const itemCode = it.item_code || it.itemCode || it.code || itemMaster?.code || "—";
         return {
           key: `rn-${selectedDocNumber}-${it.id ?? idx}`,
           po_has_items_id: poItem?.id,
           po_has_rn_id: typeof it.id === "number" ? it.id : undefined,
           poNumber: it.po_number || it.poNumber || poDoc?.po_number || "—",
           prNumber: prDoc?.pr_number || "—",
-          name: it.item_name || it.itemName || it.item || itemMaster?.name || "Material Item",
-          code: it.item_code || it.itemCode || it.code || itemMaster?.code || "—",
+          name: itemName,
+          code: itemCode,
           jobNumber: it.job_number || it.jobNumber || "—",
           deliveryNote: it.dn_number || it.deliveryNote || it.sj_number || selectedDocRecord.sj_number || "—",
           orderedQty: qty,
           receiveQty: qty,
           unit: it.unit || itemMaster?.unit?.code || itemMaster?.unitOfMeasurement?.name || "PCE",
+          defaultWarehouse: resolveWarehouse(it, itemMaster, itemCode, itemName),
           purpose: it.note || it.remark || selectedDocRecord.note || "Warehouse Inbound Receipt",
         };
       });
@@ -241,22 +281,25 @@ export function PickBpbSourceModal({
       const qtyNum = parseFloat(rawQtyStr) || 1;
       const unitMatch = String(it.quantity || "").match(/[A-Za-z]+$/);
       const unitStr = it.unit || (unitMatch ? unitMatch[0] : "PCE");
+      const itemName = it.item || it.itemName || it.item_alias || "Material Item";
+      const itemCode = it.itemCode || it.item_code || it.itemAlias || "—";
       return {
         key: `po-${selectedDocNumber}-${it.po_has_items_id ?? it.id ?? idx}`,
         po_has_items_id: it.po_has_items_id || (typeof it.id === "number" ? it.id : undefined),
         poNumber: selectedDocNumber,
         prNumber: it.prNumber || prHeader,
-        name: it.item || it.itemName || it.item_alias || "Material Item",
-        code: it.itemCode || it.item_code || it.itemAlias || "—",
+        name: itemName,
+        code: itemCode,
         jobNumber: it.jobNumber || "—",
         deliveryNote: `SJ-${new Date().getFullYear()}-001`,
         orderedQty: qtyNum,
         receiveQty: qtyNum,
         unit: unitStr,
+        defaultWarehouse: resolveWarehouse(it, it.item_master || it.itemObj, itemCode, itemName),
         purpose: it.remark || selectedDocRecord._rawRemark || "Direct PO Warehouse Receipt",
       };
     });
-  }, [sourceType, selectedDocNumber, selectedDocRecord]);
+  }, [sourceType, selectedDocNumber, selectedDocRecord, warehouses, masterItems]);
 
   // Auto-select all items when a document's items finish loading
   useEffect(() => {
@@ -325,7 +368,7 @@ export function PickBpbSourceModal({
         orderedQty: it.orderedQty,
         receiveQty: it.receiveQty,
         unit: it.unit,
-        location: defaultWh,
+        location: isServiceSource ? "" : (it.defaultWarehouse || defaultWh),
         purpose: it.purpose,
       }));
 

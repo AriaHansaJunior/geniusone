@@ -34,6 +34,7 @@ class UserManagementApiController extends Controller
             'role' => $request->query('role'),
             'status' => $request->query('status'),
             'departments_id' => $request->query('department_id') ?? $request->query('departments_id'),
+            'warehouses_id' => $request->query('warehouse_id') ?? $request->query('warehouses_id'),
         ];
 
         $perPage = (int) $request->query('per_page', 15);
@@ -61,6 +62,9 @@ class UserManagementApiController extends Controller
         if ($request->has('department_id') && ! $request->has('departments_id')) {
             $request->merge(['departments_id' => $request->input('department_id')]);
         }
+        if ($request->has('warehouse_id') && ! $request->has('warehouses_id')) {
+            $request->merge(['warehouses_id' => $request->input('warehouse_id')]);
+        }
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -68,7 +72,8 @@ class UserManagementApiController extends Controller
             'email' => 'required|email|max:255|unique:users,email',
             'password' => 'required|string|min:6',
             'role' => 'required|string|max:50',
-            'departments_id' => 'nullable|integer',
+            'departments_id' => 'nullable|integer|exists:departments,id',
+            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
             'job_title' => 'nullable|string|max:120',
             'employee_id' => 'nullable|string|max:60',
             'preferred_language' => 'nullable|string|in:EN,ID',
@@ -95,7 +100,8 @@ class UserManagementApiController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $this->requireSuperAdmin($request);
-        $user = User::with(['department', 'roleModel', 'directPermissions'])->findOrFail($id);
+        $user = User::with(['department.warehouse', 'warehouse', 'roleModel', 'directPermissions'])->findOrFail($id);
+        $effectiveWarehouse = $user->resolveAssignedWarehouse();
 
         return response()->json([
             'status' => 'success',
@@ -109,9 +115,15 @@ class UserManagementApiController extends Controller
                 'employee_id' => $user->employee_id,
                 'preferred_language' => $user->preferred_language ?? 'EN',
                 'status' => $user->status,
+                'warehouse_id' => $user->warehouses_id,
+                'warehouse_name' => $user->warehouse?->name,
+                'effective_warehouse_id' => $effectiveWarehouse?->id,
+                'effective_warehouse_name' => $effectiveWarehouse?->name,
                 'department' => $user->department ? [
                     'id' => $user->department->id,
                     'name' => $user->department->name,
+                    'warehouse_id' => $user->department->warehouses_id,
+                    'warehouse_name' => $user->department->warehouse?->name,
                 ] : null,
                 'permissions' => $user->getAllPermissions(),
                 'sidebar_permissions' => $user->sidebar_permissions,
@@ -132,6 +144,9 @@ class UserManagementApiController extends Controller
         if ($request->has('department_id') && ! $request->has('departments_id')) {
             $request->merge(['departments_id' => $request->input('department_id')]);
         }
+        if ($request->has('warehouse_id') && ! $request->has('warehouses_id')) {
+            $request->merge(['warehouses_id' => $request->input('warehouse_id')]);
+        }
 
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
@@ -139,7 +154,8 @@ class UserManagementApiController extends Controller
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'password' => 'nullable|string|min:6',
             'role' => 'sometimes|required|string|max:50',
-            'departments_id' => 'nullable|integer',
+            'departments_id' => 'nullable|integer|exists:departments,id',
+            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
             'job_title' => 'nullable|string|max:120',
             'employee_id' => 'nullable|string|max:60',
             'preferred_language' => 'nullable|string|in:EN,ID',

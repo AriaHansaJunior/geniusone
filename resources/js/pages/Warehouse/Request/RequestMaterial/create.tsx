@@ -33,6 +33,8 @@ interface LookupItem {
   id: number;
   code?: string;
   name: string;
+  warehouses_id?: number | null;
+  warehouse?: { id: number; name: string } | null;
 }
 
 export function RequestMaterialCreate({
@@ -93,6 +95,12 @@ export function RequestMaterialCreate({
 
   const departmentsId = matchedUserDept ? Number(matchedUserDept.id) : (userDepartmentId ? Number(userDepartmentId) : undefined);
   const department = matchedUserDept?.name || userDepartmentName;
+  const assignedWarehouseId =
+    currentUser?.warehouses_id ??
+    currentUser?.warehouse_id ??
+    matchedUserDept?.warehouses_id ??
+    currentUser?.effective_warehouse_id ??
+    undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -239,6 +247,16 @@ export function RequestMaterialCreate({
     }
     return typeof fallbackStock === "number" ? fallbackStock : 0;
   };
+
+  useEffect(() => {
+    if (!assignedWarehouseId || lookups.warehouses.length === 0) return;
+    const targetWh = lookups.warehouses.find((w) => Number(w.id) === Number(assignedWarehouseId));
+    if (!targetWh) return;
+    const nextWhId = Number(targetWh.id);
+    setWarehousesId((prev) => (prev === nextWhId ? prev : nextWhId));
+    setWarehouseDestination((prev) => (prev === targetWh.name ? prev : targetWh.name));
+    clearFieldError("warehouseDestination");
+  }, [assignedWarehouseId, lookups.warehouses]);
 
   // Add items from ItemPickerModal
   const handleSelectItemsFromCatalog = (selected: ItemRecord[]) => {
@@ -661,10 +679,10 @@ export function RequestMaterialCreate({
               invalid={Boolean(formErrors.warehouseDestination)}
               value={warehousesId ? String(warehousesId) : warehouseDestination}
               onChange={(val) => {
+                if (assignedWarehouseId) return;
                 const chosen = lookups.warehouses.find((w) => String(w.id) === val);
                 const nextWhId = chosen ? Number(chosen.id) : undefined;
                 if (chosen) {
-                  setWarehousesId(Number(chosen.id));
                   setWarehousesId(nextWhId);
                   setWarehouseDestination(chosen.name);
                 } else {
@@ -680,7 +698,7 @@ export function RequestMaterialCreate({
                 clearFieldError("warehouseDestination");
               }}
               placeholder={loadingLookups ? "Loading warehouses..." : "-- Select Warehouse Destination --"}
-              disabled={loadingLookups}
+              disabled={loadingLookups || Boolean(assignedWarehouseId)}
               options={[
                 { value: "", label: "-- Select Warehouse Destination --" },
                 ...lookups.warehouses.map((w) => ({

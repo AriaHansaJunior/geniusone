@@ -833,6 +833,19 @@ export function PurchaseRequisitionDetail({
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                               <Material name={it.item || it.itemName || "-"} code={it.itemCode || "-"} />
+                              <Badge
+                                tone={
+                                  it.is_production === false ||
+                                  String(it.usage_type || "").toUpperCase() === "NON_PRODUCTION"
+                                    ? "orange"
+                                    : "blue"
+                                }
+                              >
+                                {it.is_production === false ||
+                                String(it.usage_type || "").toUpperCase() === "NON_PRODUCTION"
+                                  ? "Non-Produksi"
+                                  : "Produksi"}
+                              </Badge>
                               {isClosed && (
                                 <Badge tone="red" style={{ fontSize: "10.5px", padding: "1px 7px" }}>
                                   Closing

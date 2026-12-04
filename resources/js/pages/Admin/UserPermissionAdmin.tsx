@@ -87,6 +87,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
     password: "",
     role: "procurement",
     department_id: 1,
+    warehouses_id: null as number | null,
     isSuperAdmin: false,
     sidebarPreset: "all",
   });
@@ -102,6 +103,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
     password: "",
     role: "procurement",
     department_id: 1,
+    warehouses_id: null as number | null,
     status: 1 as 0 | 1,
     isSuperAdmin: false,
   });
@@ -109,8 +111,9 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
   const [editUserError, setEditUserError] = useState<string | null>(null);
   const [isSubmittingEditUser, setIsSubmittingEditUser] = useState(false);
 
-  // Enterprise Departments List (loaded from database)
-  const [departmentsList, setDepartmentsList] = useState<{ id: number; name: string }[]>([]);
+  // Enterprise Departments & Warehouses List (loaded from database)
+  const [departmentsList, setDepartmentsList] = useState<{ id: number; name: string; warehouses_id?: number | null; warehouse?: { id: number; name: string } | null }[]>([]);
+  const [warehousesList, setWarehousesList] = useState<{ id: number; code?: string; name: string }[]>([]);
 
   // Edit Permissions & Sidebar Modal
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
@@ -197,7 +200,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [editingUserProfile, editingUser, isAddUserOpen]);
 
-  // Load departments from backend API
+  // Load departments and warehouses from backend API
   useEffect(() => {
     const fetchDepartments = async () => {
       try {
@@ -209,6 +212,8 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
               json.data.map((d: any) => ({
                 id: d.id,
                 name: d.name,
+                warehouses_id: d.warehouses_id ?? d.warehouse?.id ?? null,
+                warehouse: d.warehouse || null,
               }))
             );
           }
@@ -217,7 +222,27 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
         // fallback to default list
       }
     };
+    const fetchWarehouses = async () => {
+      try {
+        const res = await apiFetch("/api/warehouse/master/warehouses?per_page=100");
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.data)) {
+            setWarehousesList(
+              json.data.map((w: any) => ({
+                id: w.id,
+                code: w.code,
+                name: w.name,
+              }))
+            );
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
     fetchDepartments();
+    fetchWarehouses();
   }, []);
 
   // Load users from backend API
@@ -238,6 +263,11 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
             department: u.department?.name || u.department || "General",
             department_id: u.departments_id || u.department_id || (u.department?.id ?? null),
             departments_id: u.departments_id || u.department_id || (u.department?.id ?? null),
+            warehouse_id: u.warehouse_id ?? u.warehouses_id ?? u.warehouse?.id ?? null,
+            warehouses_id: u.warehouses_id ?? u.warehouse_id ?? u.warehouse?.id ?? null,
+            warehouse_name: u.warehouse_name ?? u.warehouse?.name ?? null,
+            effective_warehouse_id: u.effective_warehouse_id ?? u.warehouses_id ?? u.warehouse_id ?? u.department?.warehouses_id ?? null,
+            effective_warehouse_name: u.effective_warehouse_name ?? u.warehouse_name ?? u.warehouse?.name ?? u.department?.warehouse?.name ?? null,
             status: u.status === 1 || u.status === "active" ? "active" : "inactive",
             isSuperAdmin: Boolean(u.role === "superadmin" || u.is_super_admin),
             is_super_admin: Boolean(u.role === "superadmin" || u.is_super_admin),
@@ -568,6 +598,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
           password: newUserData.password.trim() || "GeniusOne2026!",
           role: newUserData.isSuperAdmin ? "superadmin" : newUserData.role,
           department_id: newUserData.department_id || 1,
+          warehouses_id: newUserData.warehouses_id ?? null,
           status: 1,
           sidebar_permissions: initialSidebar,
         }),
@@ -585,6 +616,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
           password: "",
           role: "procurement",
           department_id: 1,
+          warehouses_id: null,
           isSuperAdmin: false,
           sidebarPreset: "all",
         });
@@ -622,6 +654,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
       email: user.email || "",
       password: "",
       department_id: initialDeptId,
+      warehouses_id: user.warehouses_id ?? user.warehouse_id ?? null,
       role: user.role || "procurement",
       status: user.status === "active" || user.status === 1 ? 1 : 0,
       isSuperAdmin: Boolean(user.isSuperAdmin || user.role === "superadmin" || user.id === 1),
@@ -649,6 +682,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
         email: editUserProfileData.email.trim(),
         role: editUserProfileData.isSuperAdmin ? "superadmin" : editUserProfileData.role,
         department_id: Number(editUserProfileData.department_id),
+        warehouses_id: editUserProfileData.warehouses_id ?? null,
         status: editUserProfileData.status,
       };
 
@@ -1813,6 +1847,7 @@ export function UserPermissionAdmin({ onNavigateAudit }: UserPermissionAdminProp
         newUserData={newUserData}
         setNewUserData={setNewUserData}
         departmentsList={departmentsList}
+        warehousesList={warehousesList}
         roles={roles}
         editingUser={editingUser}
         setEditingUser={setEditingUser}

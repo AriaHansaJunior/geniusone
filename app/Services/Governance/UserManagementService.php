@@ -21,7 +21,7 @@ class UserManagementService
      */
     public function listUsers(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        $query = User::with(['department', 'roleModel'])->orderBy('id', 'desc');
+        $query = User::with(['department.warehouse', 'warehouse', 'roleModel'])->orderBy('id', 'desc');
 
         if (! empty($filters['search'])) {
             $search = trim($filters['search']);
@@ -44,6 +44,10 @@ class UserManagementService
             $query->where('departments_id', (int) $filters['departments_id']);
         }
 
+        if (! empty($filters['warehouses_id'])) {
+            $query->where('warehouses_id', (int) $filters['warehouses_id']);
+        }
+
         return $query->paginate($perPage);
     }
 
@@ -61,6 +65,7 @@ class UserManagementService
             'password' => Hash::make($data['password']),
             'role' => $roleName,
             'departments_id' => $data['departments_id'] ?? null,
+            'warehouses_id' => $data['warehouses_id'] ?? null,
             'job_title' => $data['job_title'] ?? null,
             'employee_id' => $data['employee_id'] ?? null,
             'preferred_language' => $data['preferred_language'] ?? 'EN',
@@ -80,7 +85,7 @@ class UserManagementService
             new: ['id' => $user->id, 'username' => $user->username, 'role' => $user->role]
         );
 
-        return $user->load(['department', 'roleModel', 'directPermissions']);
+        return $user->load(['department.warehouse', 'warehouse', 'roleModel', 'directPermissions']);
     }
 
     /**
@@ -89,7 +94,7 @@ class UserManagementService
     public function updateUser(int $userId, array $data, int $actorId): User
     {
         $user = User::findOrFail($userId);
-        $oldData = $user->only(['name', 'username', 'email', 'role', 'departments_id', 'status']);
+        $oldData = $user->only(['name', 'username', 'email', 'role', 'departments_id', 'warehouses_id', 'status']);
 
         // Prevent demoting primary superadmin (id 1 or username superadmin)
         if ($user->id === 1 && isset($data['role']) && $data['role'] !== Role::SUPERADMIN) {
@@ -102,6 +107,7 @@ class UserManagementService
             'email' => $data['email'] ?? $user->email,
             'role' => $data['role'] ?? $user->role,
             'departments_id' => array_key_exists('departments_id', $data) ? $data['departments_id'] : $user->departments_id,
+            'warehouses_id' => array_key_exists('warehouses_id', $data) ? $data['warehouses_id'] : $user->warehouses_id,
             'job_title' => array_key_exists('job_title', $data) ? $data['job_title'] : $user->job_title,
             'employee_id' => array_key_exists('employee_id', $data) ? $data['employee_id'] : $user->employee_id,
             'preferred_language' => array_key_exists('preferred_language', $data) ? ($data['preferred_language'] ?: 'EN') : $user->preferred_language,
@@ -134,10 +140,10 @@ class UserManagementService
             userId: $actorId,
             type: 'USER_UPDATED',
             old: $oldData,
-            new: $user->only(['name', 'username', 'email', 'role', 'departments_id', 'status'])
+            new: $user->only(['name', 'username', 'email', 'role', 'departments_id', 'warehouses_id', 'status'])
         );
 
-        return $user->fresh(['department', 'roleModel', 'directPermissions']);
+        return $user->fresh(['department.warehouse', 'warehouse', 'roleModel', 'directPermissions']);
     }
 
     /**

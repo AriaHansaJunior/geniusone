@@ -16,10 +16,17 @@ class PurchaseRequisition extends Model
 {
     use HasFactory, LogsActivity, SoftDeletes;
 
+    public const CATEGORY_STANDARD = 'STANDARD';
+
+    public const CATEGORY_INTERNAL = 'INTERNAL';
+
     protected $table = 'purchase_requisitions';
 
     protected $fillable = [
         'pr_number',
+        'pr_category',
+        'is_internal',
+        'purpose_label',
         'departments_id',
         'creator',
         'date',
@@ -31,6 +38,33 @@ class PurchaseRequisition extends Model
         'revision',
         'rejection_note',
     ];
+
+    protected $casts = [
+        'is_internal' => 'boolean',
+    ];
+
+    public static function isInternalCategoryValue(?string $category, ?string $type = null): bool
+    {
+        $cat = strtoupper(str_replace(['-', ' '], '_', trim((string) $category)));
+        if (in_array($cat, [self::CATEGORY_INTERNAL, 'NON_PRODUCTION', 'NON_PRODUKSI', 'NONPRODUKSI'], true)) {
+            return true;
+        }
+
+        $normType = strtolower(trim((string) $type));
+
+        return $normType !== '' && (
+            str_contains($normType, 'internal')
+            || str_contains($normType, 'non-prod')
+            || str_contains($normType, 'non prod')
+            || str_contains($normType, 'non_prod')
+        );
+    }
+
+    public function isInternalPr(): bool
+    {
+        return (bool) $this->is_internal
+            || strtoupper((string) ($this->pr_category ?? '')) === self::CATEGORY_INTERNAL;
+    }
 
     public function department(): BelongsTo
     {

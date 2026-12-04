@@ -55,6 +55,16 @@ Route::get('/purchase-requisitions/detail/{code}', [PurchaseRequisitionControlle
 Route::get('/procurement/transactions/purchase-requisition/detail/{code}', [PurchaseRequisitionController::class, 'show'])->where('code', '.*');
 Route::get('/procurement/transactions/purchase-requisition/details/{code}', [PurchaseRequisitionController::class, 'show'])->where('code', '.*');
 
+// PR Internal (Non-Production)
+Route::get('/pr-internal', fn () => view('app', ['page' => 'pr-internal']))->name('pr-internal.index');
+Route::get('/procurement/transactions/pr-internal', fn () => view('app', ['page' => 'pr-internal']))->name('procurement.transactions.pr-internal');
+Route::get('/pr-internal/create', fn () => view('app', ['page' => 'pr-internal-create']))->name('pr-internal.create');
+Route::get('/pr-internal/add', fn () => view('app', ['page' => 'pr-internal-create']));
+Route::get('/procurement/transactions/pr-internal/create', fn () => view('app', ['page' => 'pr-internal-create']))->name('procurement.transactions.pr-internal.create');
+Route::get('/procurement/transactions/pr-internal/add', fn () => view('app', ['page' => 'pr-internal-create']));
+Route::get('/pr-internal/detail/{code}', fn () => view('app', ['page' => 'pr-internal-detail']))->where('code', '.*')->name('pr-internal.detail');
+Route::get('/procurement/transactions/pr-internal/detail/{code}', fn () => view('app', ['page' => 'pr-internal-detail']))->where('code', '.*')->name('procurement.transactions.pr-internal.detail');
+
 // Purchase Order (PO)
 Route::get('/po', [PurchaseOrderController::class, 'index'])->name('po.index');
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');

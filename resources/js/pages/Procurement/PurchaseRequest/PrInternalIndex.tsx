@@ -289,19 +289,6 @@ export function PrInternalIndex({ onDetail, onCreate }: PrInternalIndexProps) {
         </div>
       </section>
 
-      {!isLoading && rows.length === 0 && (
-        <div className="department-alert department-alert--info">
-          <Icon name="alertTriangle" size={16} />
-          <div className="department-alert__content">
-            <strong>PR Internal (Non-Production) Backend Filter Pending</strong>
-            <p>
-              No PR Internal records were returned from the existing <code>/api/procurement/pr</code> endpoint because
-              dedicated PR Internal classification fields/endpoints are not yet persisted on the backend.
-            </p>
-          </div>
-        </div>
-      )}
-
       <section className="panel table-panel">
         <div className="panel__heading table-panel__heading">
           <div>

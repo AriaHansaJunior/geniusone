@@ -27,8 +27,18 @@ class PurchaseRequisitionService
         }
 
         return DB::transaction(function () use ($headerData, $items, $userId) {
+            $isInternal = (bool) ($headerData['is_internal'] ?? false)
+                || PurchaseRequisition::isInternalCategoryValue(
+                    $headerData['pr_category'] ?? null,
+                    $headerData['pr_type'] ?? ($headerData['requisition_type'] ?? null)
+                );
+            $prCategory = $isInternal ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD;
+
             // Generate official document number if not manually provided
-            $prNumber = $headerData['pr_number'] ?? DocumentNumberGenerator::generatePrNumber();
+            $prNumber = $headerData['pr_number']
+                ?? ($isInternal
+                    ? DocumentNumberGenerator::generateInternalPrNumber()
+                    : DocumentNumberGenerator::generatePrNumber());
 
             $deptId = $headerData['departments_id'] ?? $headerData['department_id'] ?? null;
             if (! $deptId) {
@@ -47,6 +57,9 @@ class PurchaseRequisitionService
 
             $requisition = PurchaseRequisition::create([
                 'pr_number' => $prNumber,
+                'pr_category' => $prCategory,
+                'is_internal' => $isInternal,
+                'purpose_label' => $headerData['purpose_label'] ?? null,
                 'departments_id' => $deptId,
                 'creator' => $userId,
                 'date' => $date,
@@ -58,9 +71,16 @@ class PurchaseRequisitionService
             ]);
 
             foreach ($items as $item) {
+                $usageType = $item['usage_type'] ?? ($isInternal ? 'NON_PRODUCTION' : 'PRODUCTION');
+                $isProduction = array_key_exists('is_production', $item)
+                    ? (bool) $item['is_production']
+                    : ($usageType === 'PRODUCTION');
+
                 PurchaseRequisitionItem::create([
                     'purchase_requisitions_id' => $requisition->id,
                     'items_id' => $item['items_id'],
+                    'usage_type' => $usageType,
+                    'is_production' => $isProduction,
                     'job_number_id' => $item['job_number_id'] ?? $headerData['job_number_id'] ?? null,
                     'job_number' => $item['job_number'] ?? $headerData['job_number'] ?? null,
                     'quantity' => (string) ($item['quantity'] ?? '1'),
@@ -70,7 +90,7 @@ class PurchaseRequisitionService
                 ]);
             }
 
-            return $requisition->load(['department', 'section', 'creatorUser', 'items.item', 'items.jobNumberModel']);
+            return $requisition->load(['department', 'section', 'creatorUser', 'items.item.defaultWarehouse', 'items.jobNumberModel']);
         });
     }
 
@@ -125,9 +145,16 @@ class PurchaseRequisitionService
                 PurchaseRequisitionItem::where('purchase_requisitions_id', $requisition->id)->delete();
 
                 foreach ($items as $item) {
+                    $usageType = $item['usage_type'] ?? ($requisition->isInternalPr() ? 'NON_PRODUCTION' : 'PRODUCTION');
+                    $isProduction = array_key_exists('is_production', $item)
+                        ? (bool) $item['is_production']
+                        : ($usageType === 'PRODUCTION');
+
                     PurchaseRequisitionItem::create([
                         'purchase_requisitions_id' => $requisition->id,
                         'items_id' => $item['items_id'],
+                        'usage_type' => $usageType,
+                        'is_production' => $isProduction,
                         'job_number_id' => $item['job_number_id'] ?? $headerData['job_number_id'] ?? null,
                         'job_number' => $item['job_number'] ?? $headerData['job_number'] ?? null,
                         'quantity' => (string) ($item['quantity'] ?? '1'),
@@ -183,6 +210,14 @@ class PurchaseRequisitionService
         // Filter by Status
         if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
+        }
+
+        if (! empty($filters['pr_category'])) {
+            $query->where('pr_category', strtoupper((string) $filters['pr_category']));
+        }
+
+        if (isset($filters['is_internal']) && $filters['is_internal'] !== '') {
+            $query->where('is_internal', filter_var($filters['is_internal'], FILTER_VALIDATE_BOOLEAN));
         }
 
         // Sorting (allowlisted column & direction)

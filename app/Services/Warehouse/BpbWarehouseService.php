@@ -509,29 +509,10 @@ class BpbWarehouseService
                         }
                     }
 
-                    if ($bpbCategory === 'SERVICE') {
-                        $itemWhId = null;
-                        $itemCoordinate = null;
-                    } else {
-                        $itemWhId = $this->resolveWarehouseId(
-                            $itemData['warehouse_id'] ?? $itemData['warehouse'] ?? $itemData['location'] ?? null
-                        ) ?? $headerWarehouseId;
-
-                        if (! $itemWhId) {
-                            throw new InvalidArgumentException('Each BPB item line must specify a valid destination Warehouse.');
-                        }
-
-                        $itemCoordinate = $this->resolveWarehouseCoordinate(
-                            $itemWhId,
-                            $itemData['warehouse_coordinates_id'] ?? $itemData['coordinate_id'] ?? ($payload['warehouse_coordinates_id'] ?? null),
-                            $itemData['coordinate'] ?? $itemData['coordinate_name'] ?? ($payload['coordinate'] ?? null)
-                        );
-                    }
-
                     $resolvedPoHasItemId = ! empty($itemData['po_has_items_id']) && is_numeric($itemData['po_has_items_id'])
                         ? (int) $itemData['po_has_items_id']
                         : null;
-                    $poItem = $resolvedPoHasItemId ? PurchaseOrderItem::with(['prItem', 'directItem'])->find($resolvedPoHasItemId) : null;
+                    $poItem = $resolvedPoHasItemId ? PurchaseOrderItem::with(['prItem', 'directItem.defaultWarehouse', 'requisitionItem.item.defaultWarehouse'])->find($resolvedPoHasItemId) : null;
 
                     $itemJobId = null;
                     if (! empty($itemData['job_number_id']) && is_numeric($itemData['job_number_id'])) {
@@ -564,6 +545,32 @@ class BpbWarehouseService
                                 ->where('item_name', $itemName)
                                 ->first();
                         }
+                    }
+
+                    $masterItem = $this->resolveBpbLineMasterItem($itemData, $poItem, $poRn, $itemName);
+
+                    if ($bpbCategory === 'SERVICE') {
+                        $itemWhId = null;
+                        $itemCoordinate = null;
+                    } else {
+                        $requestedLineWhId = $this->resolveWarehouseId(
+                            $itemData['warehouse_id'] ?? $itemData['warehouse'] ?? $itemData['location'] ?? null
+                        );
+                        $itemWhId = $this->resolveEnforcedItemWarehouseId(
+                            $masterItem,
+                            $requestedLineWhId,
+                            $headerWarehouseId
+                        );
+
+                        if (! $itemWhId) {
+                            throw new InvalidArgumentException('Each BPB item line must specify a valid destination Warehouse.');
+                        }
+
+                        $itemCoordinate = $this->resolveWarehouseCoordinate(
+                            $itemWhId,
+                            $itemData['warehouse_coordinates_id'] ?? $itemData['coordinate_id'] ?? ($payload['warehouse_coordinates_id'] ?? null),
+                            $itemData['coordinate'] ?? $itemData['coordinate_name'] ?? ($payload['coordinate'] ?? null)
+                        );
                     }
 
                     if ($poRn) {
@@ -604,38 +611,47 @@ class BpbWarehouseService
                     ]);
                 }
             } elseif ($rn && $rn->purchaseOrders()->count() > 0) {
-                if (! $headerWarehouseId) {
-                    throw new InvalidArgumentException('Destination Warehouse is required when creating BPB from Receive Note.');
-                }
-                $headerCoordinate = $this->resolveWarehouseCoordinate(
-                    $headerWarehouseId,
-                    $payload['warehouse_coordinates_id'] ?? null,
-                    $payload['coordinate'] ?? null
-                );
-                foreach ($rn->purchaseOrders as $poRn) {
-                    $bpb->mappings()->create([
-                        'po_has_rn_id' => $poRn->id,
-                        'warehouses_id' => $headerWarehouseId,
-                        'warehouse_coordinates_id' => $headerCoordinate?->id,
-                    ]);
-                }
-            } elseif ($headerPo && $headerPo->items()->count() > 0) {
-                if ($bpbCategory !== 'SERVICE' && ! $headerWarehouseId) {
-                    throw new InvalidArgumentException('Destination Warehouse is required when creating direct BPB from Purchase Order.');
-                }
-                $headerCoordinate = ($bpbCategory === 'SERVICE' || ! $headerWarehouseId)
-                    ? null
-                    : $this->resolveWarehouseCoordinate(
-                        $headerWarehouseId,
+                $rnLines = $rn->purchaseOrders()->with(['poItem.requisitionItem.item.defaultWarehouse', 'poItem.directItem.defaultWarehouse'])->get();
+                foreach ($rnLines as $poRn) {
+                    $lineMasterItem = $this->resolveBpbLineMasterItem([], $poRn->poItem, $poRn, (string) ($poRn->item_name ?? ''));
+                    $lineWhId = $this->resolveEnforcedItemWarehouseId($lineMasterItem, null, $headerWarehouseId);
+                    if (! $lineWhId) {
+                        throw new InvalidArgumentException('Destination Warehouse is required when creating BPB from Receive Note.');
+                    }
+                    $lineCoordinate = $this->resolveWarehouseCoordinate(
+                        $lineWhId,
                         $payload['warehouse_coordinates_id'] ?? null,
                         $payload['coordinate'] ?? null
                     );
-                foreach ($headerPo->items as $poItem) {
+                    $bpb->mappings()->create([
+                        'po_has_rn_id' => $poRn->id,
+                        'warehouses_id' => $lineWhId,
+                        'warehouse_coordinates_id' => $lineCoordinate?->id,
+                    ]);
+                }
+            } elseif ($headerPo && $headerPo->items()->count() > 0) {
+                $poItems = $headerPo->items()->with(['requisitionItem.item.defaultWarehouse', 'directItem.defaultWarehouse'])->get();
+                foreach ($poItems as $poItem) {
                     $jobId = $poItem->requisitionItem?->job_number_id ?? $fallbackJobId;
                     if (! $jobId) {
                         throw new InvalidArgumentException('A valid Job Number is required before creating BPB item lines.');
                     }
                     $itName = $poItem->requisitionItem?->item?->name ?? $poItem->directItem?->name ?? $poItem->item_alias;
+                    $lineMasterItem = $this->resolveBpbLineMasterItem([], $poItem, null, (string) $itName);
+                    if ($bpbCategory === 'SERVICE') {
+                        $lineWhId = null;
+                        $lineCoordinate = null;
+                    } else {
+                        $lineWhId = $this->resolveEnforcedItemWarehouseId($lineMasterItem, null, $headerWarehouseId);
+                        if (! $lineWhId) {
+                            throw new InvalidArgumentException('Destination Warehouse is required when creating direct BPB from Purchase Order.');
+                        }
+                        $lineCoordinate = $this->resolveWarehouseCoordinate(
+                            $lineWhId,
+                            $payload['warehouse_coordinates_id'] ?? null,
+                            $payload['coordinate'] ?? null
+                        );
+                    }
                     $qty = (float) ($poItem->order ?? 0);
                     $price = (float) ($poItem->price ?? 0);
                     $poRn = PurchaseOrderReceiveNote::create([
@@ -656,8 +672,8 @@ class BpbWarehouseService
 
                     $bpb->mappings()->create([
                         'po_has_rn_id' => $poRn->id,
-                        'warehouses_id' => $headerWarehouseId,
-                        'warehouse_coordinates_id' => $headerCoordinate?->id,
+                        'warehouses_id' => $lineWhId,
+                        'warehouse_coordinates_id' => $lineCoordinate?->id,
                     ]);
                 }
             } else {
@@ -739,5 +755,70 @@ class BpbWarehouseService
         }
 
         return WarehouseCoordinate::where('warehouses_id', $warehouseId)->orderBy('id')->first();
+    }
+
+    private function resolveBpbLineMasterItem(
+        array $itemData,
+        ?PurchaseOrderItem $poItem,
+        ?PurchaseOrderReceiveNote $poRn,
+        string $itemName
+    ): ?Item {
+        $itemId = $itemData['items_id'] ?? $itemData['item_id'] ?? null;
+        if (! empty($itemId) && is_numeric($itemId)) {
+            $found = Item::with('defaultWarehouse')->find((int) $itemId);
+            if ($found) {
+                return $found;
+            }
+        }
+
+        if ($poItem) {
+            $fromPo = $poItem->requisitionItem?->item ?? $poItem->directItem ?? $poItem->item;
+            if ($fromPo) {
+                return $fromPo->loadMissing('defaultWarehouse');
+            }
+        }
+
+        if ($poRn && $poRn->poItem) {
+            $fromRnPo = $poRn->poItem->requisitionItem?->item ?? $poRn->poItem->directItem ?? $poRn->poItem->item;
+            if ($fromRnPo) {
+                return $fromRnPo->loadMissing('defaultWarehouse');
+            }
+        }
+
+        $code = trim((string) ($itemData['code'] ?? $itemData['itemCode'] ?? $itemData['item_code'] ?? ''));
+        if ($code !== '' && $code !== '—' && $code !== '-') {
+            $byCode = Item::with('defaultWarehouse')->where('code', $code)->first();
+            if ($byCode) {
+                return $byCode;
+            }
+        }
+
+        if ($itemName !== '' && $itemName !== '—') {
+            return Item::with('defaultWarehouse')->where('name', $itemName)->first();
+        }
+
+        return null;
+    }
+
+    private function resolveEnforcedItemWarehouseId(
+        ?Item $masterItem,
+        ?int $requestedLineWhId,
+        ?int $headerWarehouseId
+    ): ?int {
+        if ($masterItem && $masterItem->warehouses_id !== null) {
+            $assignedWhId = (int) $masterItem->warehouses_id;
+            if ($requestedLineWhId !== null && $requestedLineWhId !== $assignedWhId) {
+                $assignedWhName = $masterItem->defaultWarehouse?->name ?? "Warehouse #{$assignedWhId}";
+                throw ValidationException::withMessages([
+                    'items' => [
+                        "Item '{$masterItem->name}' is assigned to '{$assignedWhName}' in Master Item and must be received into that warehouse.",
+                    ],
+                ]);
+            }
+
+            return $assignedWhId;
+        }
+
+        return $requestedLineWhId ?? $headerWarehouseId;
     }
 }

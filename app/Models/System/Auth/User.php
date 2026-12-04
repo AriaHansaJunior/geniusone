@@ -6,6 +6,7 @@ namespace App\Models\System\Auth;
 use App\Models\Master\Organization\Department;
 use App\Models\System\Governance\Permission;
 use App\Models\System\Governance\Role;
+use App\Models\Warehouse\Facility\Warehouse;
 use App\Traits\LogsActivity;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['username', 'name', 'email', 'password', 'photo', 'role', 'departments_id', 'job_title', 'employee_id', 'preferred_language', 'status', 'sidebar_permissions'])]
+#[Fillable(['username', 'name', 'email', 'password', 'photo', 'role', 'departments_id', 'warehouses_id', 'job_title', 'employee_id', 'preferred_language', 'status', 'sidebar_permissions'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -117,6 +118,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'status' => 'integer',
             'departments_id' => 'integer',
+            'warehouses_id' => 'integer',
             'sidebar_permissions' => 'array',
         ];
     }
@@ -127,6 +129,45 @@ class User extends Authenticatable
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'departments_id');
+    }
+
+    /**
+     * Optional user-level warehouse override/assignment.
+     */
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'warehouses_id');
+    }
+
+    /**
+     * Resolve effective warehouse ID assigned directly to the user or inherited from their department.
+     */
+    public function resolveAssignedWarehouseId(): ?int
+    {
+        if ($this->warehouses_id !== null) {
+            return (int) $this->warehouses_id;
+        }
+
+        $dept = $this->relationLoaded('department') ? $this->department : $this->department()->first();
+
+        return $dept && $dept->warehouses_id !== null ? (int) $dept->warehouses_id : null;
+    }
+
+    public function resolveAssignedWarehouse(): ?Warehouse
+    {
+        if ($this->warehouses_id !== null) {
+            return $this->relationLoaded('warehouse') ? $this->warehouse : $this->warehouse()->first();
+        }
+
+        $dept = $this->relationLoaded('department')
+            ? $this->department
+            : $this->department()->with('warehouse')->first();
+
+        if (! $dept || $dept->warehouses_id === null) {
+            return null;
+        }
+
+        return $dept->relationLoaded('warehouse') ? $dept->warehouse : $dept->warehouse()->first();
     }
 
     /**

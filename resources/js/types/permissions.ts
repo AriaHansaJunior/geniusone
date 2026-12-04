@@ -100,6 +100,11 @@ export interface UserAccount {
   department?: string;
   department_id?: number | null;
   departments_id?: number | null;
+  warehouse_id?: number | null;
+  warehouses_id?: number | null;
+  warehouse_name?: string | null;
+  effective_warehouse_id?: number | null;
+  effective_warehouse_name?: string | null;
   job_title?: string | null;
   employee_id?: string | null;
   preferred_language?: string | null;

@@ -46,6 +46,30 @@ class DocumentNumberGenerator
     }
 
     /**
+     * Generate Internal Purchase Requisition Number (Non-Production):
+     * Format: {SEQ}/PRI-IMLI/{ROMAN_MONTH}/{YEAR}
+     * Example: 0001/PRI-IMLI/XII/2026
+     */
+    public static function generateInternalPrNumber(?Carbon $date = null): string
+    {
+        $date = $date ?? Carbon::now();
+        $year = $date->year;
+        $month = $date->month;
+        $roman = self::getRomanMonth($month);
+        $suffix = "/PRI-IMLI/{$roman}/{$year}";
+
+        return self::generateSequentialCode(
+            table: 'purchase_requisitions',
+            column: 'pr_number',
+            year: $year,
+            month: $month,
+            likePattern: '%'.$suffix,
+            formatter: fn (int $seq) => str_pad((string) $seq, 4, '0', STR_PAD_LEFT).$suffix,
+            sequenceExtractor: fn (string $code) => preg_match('/^(\d+)\//', $code, $m) ? (int) $m[1] : 0,
+        );
+    }
+
+    /**
      * Generate Purchase Order Number:
      * Format: POL-{MMYY}-{SEQ}
      * Example: POL-1026-0040

@@ -20,6 +20,8 @@ export interface CreateUserPayload {
   role: string;
   department?: string;
   departments_id?: number | null;
+  warehouse_id?: number | null;
+  warehouses_id?: number | null;
   job_title?: string;
   employee_id?: string;
   preferred_language?: string;
@@ -43,6 +45,11 @@ export function mapBackendUserToAccount(u: any): UserAccount {
     department: u.department_name || u.department?.name || (typeof u.department === "string" ? u.department : "-"),
     department_id: u.department_id ?? u.departments_id ?? u.department?.id ?? null,
     departments_id: u.departments_id ?? u.department_id ?? u.department?.id ?? null,
+    warehouse_id: u.warehouse_id ?? u.warehouses_id ?? u.warehouse?.id ?? null,
+    warehouses_id: u.warehouses_id ?? u.warehouse_id ?? u.warehouse?.id ?? null,
+    warehouse_name: u.warehouse_name ?? u.warehouse?.name ?? null,
+    effective_warehouse_id: u.effective_warehouse_id ?? u.warehouses_id ?? u.warehouse_id ?? u.department?.warehouses_id ?? null,
+    effective_warehouse_name: u.effective_warehouse_name ?? u.warehouse_name ?? u.warehouse?.name ?? u.department?.warehouse?.name ?? null,
     job_title: u.job_title ?? null,
     employee_id: u.employee_id ?? null,
     preferred_language: u.preferred_language ?? "EN",
@@ -84,6 +91,7 @@ export async function createUserApi(
       password: payload.password,
       role: payload.role.trim(),
       departments_id: payload.departments_id ?? (payload as any).department_id ?? null,
+      warehouses_id: payload.warehouses_id ?? payload.warehouse_id ?? null,
       job_title: payload.job_title,
       employee_id: payload.employee_id,
       preferred_language: payload.preferred_language || "EN",

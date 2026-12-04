@@ -243,6 +243,42 @@ export function WarehouseCreate({
 
     const poItems = getPoItemsList(poObj);
     const defaultSj = `SJ-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 900) + 100)}`;
+    const fallbackWh = warehouses[0]?.name || "Gudang Sparepart";
+
+    const resolveLineWarehouse = (itObj: any, itemMasterObj?: any, codeVal?: string, nameVal?: string): string => {
+      const explicitName =
+        itObj?.default_warehouse_name ||
+        itemMasterObj?.warehouse_name ||
+        itemMasterObj?.defaultWarehouse?.name ||
+        itemMasterObj?.default_warehouse?.name ||
+        itemMasterObj?.warehouse?.name;
+      if (explicitName) return String(explicitName);
+
+      const whId = itObj?.default_warehouse_id || itemMasterObj?.warehouses_id;
+      if (whId) {
+        const foundWh = warehouses.find((w: any) => Number(w.id) === Number(whId));
+        if (foundWh?.name) return String(foundWh.name);
+      }
+
+      const normCode = String(codeVal || itObj?.itemCode || itObj?.item_code || "").trim().toLowerCase();
+      const normName = String(nameVal || itObj?.itemName || itObj?.item_name || itObj?.item || "").trim().toLowerCase();
+      const matchedMaster = masterItems.find(
+        (m: any) =>
+          (normCode && normCode !== "—" && String(m.code || m.itemCode || "").trim().toLowerCase() === normCode) ||
+          (normName && String(m.name || m.itemName || "").trim().toLowerCase() === normName)
+      );
+      if (matchedMaster) {
+        const masterWhName =
+          matchedMaster.warehouse_name ||
+          matchedMaster.warehouse?.name ||
+          matchedMaster.defaultWarehouse?.name ||
+          matchedMaster.default_warehouse?.name ||
+          warehouses.find((w: any) => Number(w.id) === Number(matchedMaster.warehouses_id))?.name;
+        if (masterWhName) return String(masterWhName);
+      }
+
+      return fallbackWh;
+    };
 
     if (poItems.length > 0) {
       const mapped: BPBItemRow[] = poItems.map((it: any, idx: number) => {
@@ -250,39 +286,43 @@ export function WarehouseCreate({
         const qtyNum = parseFloat(rawQtyStr) || 1;
         const unitMatch = String(it.quantity || "").match(/[A-Za-z]+$/);
         const unitStr = it.unit || (unitMatch ? unitMatch[0] : "PCE");
+        const itemName = it.item || it.itemName || "Material Item";
+        const itemCode = it.itemCode || it.itemAlias || "—";
 
         return {
           id: `bpb-item-${Date.now()}-${idx}`,
           po_has_items_id: it.po_has_items_id || it.id,
           poNumber: poNum,
           prNumber: it.prNumber || prNum,
-          name: it.item || it.itemName || "Material Item",
-          code: it.itemCode || it.itemAlias || "—",
+          name: itemName,
+          code: itemCode,
           jobNumber: it.jobNumber || "—",
           deliveryNote: defaultSj,
           orderedQty: qtyNum,
           receiveQty: qtyNum,
           unit: unitStr,
-          location: warehouses[0]?.name || "Gudang Sparepart",
+          location: resolveLineWarehouse(it, it.item_master || it.itemObj, itemCode, itemName),
           purpose: it.remark || poObj._rawRemark || "Direct PO Warehouse Receipt",
         };
       });
       setItems(mapped);
     } else {
       const totalQtyNum = parseFloat(String(poObj._totalQty || "1").replace(/[^0-9.]/g, "")) || 1;
+      const singleName = poObj.material || poObj._rawMaterialName || poObj.itemName || poObj.item || (poObj.items && poObj.items[0]?.itemName) || "Material Item";
+      const singleCode = poObj.itemCode || poObj._rawMaterialCode || "—";
       setItems([
         {
           id: `bpb-item-${Date.now()}`,
           poNumber: poNum,
           prNumber: prNum,
-          name: poObj.material || poObj._rawMaterialName || poObj.itemName || poObj.item || (poObj.items && poObj.items[0]?.itemName) || "Material Item",
-          code: poObj.itemCode || poObj._rawMaterialCode || "—",
+          name: singleName,
+          code: singleCode,
           jobNumber: "—",
           deliveryNote: defaultSj,
           orderedQty: totalQtyNum,
           receiveQty: totalQtyNum,
           unit: "PCE",
-          location: warehouses[0]?.name || "Gudang Sparepart",
+          location: resolveLineWarehouse(poObj, undefined, singleCode, singleName),
           purpose: poObj._rawRemark || "Direct PO Warehouse Receipt",
         },
       ]);
@@ -297,20 +337,22 @@ export function WarehouseCreate({
               const qtyNum = parseFloat(rawQtyStr) || 1;
               const unitMatch = String(it.quantity || "").match(/[A-Za-z]+$/);
               const unitStr = it.unit || (unitMatch ? unitMatch[0] : "PCE");
+              const itemName = it.item || it.itemName || "Material Item";
+              const itemCode = it.itemCode || it.itemAlias || "—";
 
               return {
                 id: `bpb-item-${Date.now()}-${idx}`,
                 po_has_items_id: it.po_has_items_id || it.id,
                 poNumber: poNum,
                 prNumber: it.prNumber || prNum,
-                name: it.item || it.itemName || "Material Item",
-                code: it.itemCode || it.itemAlias || "—",
+                name: itemName,
+                code: itemCode,
                 jobNumber: it.jobNumber || "—",
                 deliveryNote: defaultSj,
                 orderedQty: qtyNum,
                 receiveQty: qtyNum,
                 unit: unitStr,
-                location: warehouses[0]?.name || "Gudang Sparepart",
+                location: resolveLineWarehouse(it, undefined, itemCode, itemName),
                 purpose: it.remark || detail._rawRemark || "Direct PO Warehouse Receipt",
               };
             });
@@ -363,6 +405,29 @@ export function WarehouseCreate({
         const qty = Number(it.net_quantity ?? it.gross_quantity ?? it.quantity ?? it.receiveQty ?? it.suratJalanQty ?? 1);
         const unitStr = it.unit || itemMaster?.unit?.code || itemMaster?.unitOfMeasurement?.name || "PCE";
         const desc = it.note || it.remark || rnObj.note || "Warehouse Inbound Receipt";
+        const itemWhName =
+          it.default_warehouse_name ||
+          itemMaster?.warehouse_name ||
+          itemMaster?.defaultWarehouse?.name ||
+          itemMaster?.default_warehouse?.name ||
+          itemMaster?.warehouse?.name ||
+          warehouses.find((w: any) => Number(w.id) === Number(it.default_warehouse_id || itemMaster?.warehouses_id))?.name ||
+          (() => {
+            const normCode = String(itemCode || "").trim().toLowerCase();
+            const normName = String(itemName || "").trim().toLowerCase();
+            const m = masterItems.find(
+              (mi: any) =>
+                (normCode && String(mi.code || mi.itemCode || "").trim().toLowerCase() === normCode) ||
+                (normName && String(mi.name || mi.itemName || "").trim().toLowerCase() === normName)
+            );
+            return (
+              m?.warehouse_name ||
+              m?.warehouse?.name ||
+              m?.defaultWarehouse?.name ||
+              warehouses.find((w: any) => Number(w.id) === Number(m?.warehouses_id))?.name ||
+              defaultWh
+            );
+          })();
 
         return {
           id: `bpb-item-${Date.now()}-${idx}`,
@@ -377,7 +442,7 @@ export function WarehouseCreate({
           orderedQty: qty,
           receiveQty: qty,
           unit: unitStr,
-          location: defaultWh,
+          location: itemWhName,
           purpose: desc,
         };
       });
@@ -1645,6 +1710,7 @@ export function WarehouseCreate({
         approvedPos={approvedPos}
         existingBpbs={existingBpbs}
         warehouses={warehouses}
+        masterItems={masterItems}
         onAddItems={handleAddItemsFromSourcePicker}
       />
     </div>

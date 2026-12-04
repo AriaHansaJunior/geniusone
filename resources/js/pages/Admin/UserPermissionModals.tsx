@@ -30,11 +30,13 @@ interface UserPermissionModalsProps {
     password: string;
     role: string;
     department_id: number;
+    warehouses_id?: number | null;
     isSuperAdmin: boolean;
     sidebarPreset: string;
   };
   setNewUserData: (data: any) => void;
-  departmentsList: { id: number; name: string }[];
+  departmentsList: { id: number; name: string; warehouses_id?: number | null; warehouse?: { id: number; name: string } | null }[];
+  warehousesList?: { id: number; code?: string; name: string }[];
   roles: RoleDefinition[];
   editingUser: UserAccount | null;
   setEditingUser: (user: UserAccount | null) => void;
@@ -69,6 +71,7 @@ interface UserPermissionModalsProps {
     password: string;
     role: string;
     department_id: number;
+    warehouses_id?: number | null;
     status: 0 | 1;
     isSuperAdmin: boolean;
   };
@@ -89,6 +92,7 @@ export function UserPermissionModals({
   newUserData,
   setNewUserData,
   departmentsList,
+  warehousesList = [],
   roles,
   editingUser,
   setEditingUser,
@@ -243,6 +247,27 @@ export function UserPermissionModals({
                         value: String(dept.id),
                         label: dept.name,
                       }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label className="form-label">User Warehouse (Optional Override)</label>
+                    <CustomSelect
+                      searchable
+                      value={newUserData.warehouses_id ? String(newUserData.warehouses_id) : ""}
+                      onChange={(val) =>
+                        setNewUserData({
+                          ...newUserData,
+                          warehouses_id: val ? Number(val) : null,
+                        })
+                      }
+                      options={[
+                        { value: "", label: "Inherit from Department Warehouse" },
+                        ...warehousesList.map((w) => ({
+                          value: String(w.id),
+                          label: w.code ? `${w.code} - ${w.name}` : w.name,
+                        })),
+                      ]}
                     />
                   </div>
 
@@ -929,6 +954,27 @@ export function UserPermissionModals({
                         value: String(dept.id),
                         label: dept.name,
                       }))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label className="form-label">User Warehouse (Optional Override)</label>
+                    <CustomSelect
+                      searchable
+                      value={editUserProfileData.warehouses_id ? String(editUserProfileData.warehouses_id) : ""}
+                      onChange={(val) =>
+                        setEditUserProfileData({
+                          ...editUserProfileData,
+                          warehouses_id: val ? Number(val) : null,
+                        })
+                      }
+                      options={[
+                        { value: "", label: "Inherit from Department Warehouse" },
+                        ...warehousesList.map((w) => ({
+                          value: String(w.id),
+                          label: w.code ? `${w.code} - ${w.name}` : w.name,
+                        })),
+                      ]}
                     />
                   </div>
 

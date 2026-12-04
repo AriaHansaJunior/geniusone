@@ -130,7 +130,9 @@ class WarehouseApiController extends Controller
             'currency',
             'purchaseOrders.purchaseOrder.valuta',
             'purchaseOrders.poItem.requisitionItem.item.unitOfMeasurement',
+            'purchaseOrders.poItem.requisitionItem.item.defaultWarehouse',
             'purchaseOrders.poItem.directItem.unitOfMeasurement',
+            'purchaseOrders.poItem.directItem.defaultWarehouse',
             'purchaseOrders.jobNumber',
         ])
             ->where('status', 'Approved')
@@ -140,7 +142,7 @@ class WarehouseApiController extends Controller
             ->map(function (ReceiveNote $rn) {
                 $items = $rn->purchaseOrders->map(function (PurchaseOrderReceiveNote $line) use ($rn) {
                     $masterItem = $line->poItem?->item
-                        ?? Item::with('unitOfMeasurement')->where('name', $line->item_name)->first();
+                        ?? Item::with(['unitOfMeasurement', 'defaultWarehouse'])->where('name', $line->item_name)->first();
 
                     return [
                         'po_has_rn_id' => $line->id,
@@ -153,6 +155,10 @@ class WarehouseApiController extends Controller
                         'item_code' => $masterItem?->code,
                         'item_name' => $line->item_name ?: $masterItem?->name,
                         'unit' => $masterItem?->unitOfMeasurement?->code ?? $masterItem?->unitOfMeasurement?->name,
+                        'default_warehouse_id' => $masterItem?->warehouses_id,
+                        'default_warehouse_name' => $masterItem?->defaultWarehouse?->name,
+                        'usage_type' => $masterItem?->resolvedUsageType() ?? Item::USAGE_PRODUCTION,
+                        'is_production' => $masterItem?->isProductionItem() ?? true,
                         'quantity' => (float) $line->quantity,
                         'rafaksi' => (float) $line->rafaksi,
                         'remaining_qty' => max(0.0, (float) $line->quantity - (float) $line->rafaksi),
@@ -195,8 +201,10 @@ class WarehouseApiController extends Controller
             'supplier',
             'valuta',
             'items.requisitionItem.item.unitOfMeasurement',
+            'items.requisitionItem.item.defaultWarehouse',
             'items.requisitionItem.jobNumber',
             'items.directItem.unitOfMeasurement',
+            'items.directItem.defaultWarehouse',
         ])
             ->whereIn('status', ['Approved', 'Approved 2'])
             ->orderByDesc('id')
@@ -221,6 +229,10 @@ class WarehouseApiController extends Controller
                         'item_code' => $masterItem?->code,
                         'item_name' => $poItem->item_alias ?: $masterItem?->name,
                         'unit' => $masterItem?->unitOfMeasurement?->code ?? $masterItem?->unitOfMeasurement?->name,
+                        'default_warehouse_id' => $masterItem?->warehouses_id,
+                        'default_warehouse_name' => $masterItem?->defaultWarehouse?->name,
+                        'usage_type' => $masterItem?->resolvedUsageType() ?? Item::USAGE_PRODUCTION,
+                        'is_production' => $masterItem?->isProductionItem() ?? true,
                         'ordered_qty' => $ordered,
                         'received_qty' => $alreadyReceived,
                         'remaining_qty' => $remaining,

@@ -101,7 +101,13 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
       .then((res) => {
         if (isMounted) {
           setStats(res.stats);
-          setRows(res.rows);
+          setRows(
+            (res.rows || []).filter(
+              (r: any) =>
+                !r.is_internal &&
+                String(r.pr_category || "").toUpperCase() !== "INTERNAL"
+            )
+          );
         }
       })
       .finally(() => {

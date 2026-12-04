@@ -12,7 +12,7 @@ class DepartmentApiController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Department::with('unit');
+        $query = Department::with(['unit', 'warehouse']);
 
         if ($search = $request->query('search')) {
             $query->where('name', 'like', "%{$search}%");
@@ -34,9 +34,14 @@ class DepartmentApiController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if ($request->has('warehouse_id') && ! $request->has('warehouses_id')) {
+            $request->merge(['warehouses_id' => $request->input('warehouse_id')]);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:45|unique:departments,name',
             'units_id' => 'nullable|exists:units,id',
+            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
             'status' => 'nullable|integer',
         ]);
 
@@ -45,13 +50,13 @@ class DepartmentApiController extends Controller
 
         return response()->json([
             'message' => 'Department created successfully',
-            'data' => $record->load('unit'),
+            'data' => $record->load(['unit', 'warehouse']),
         ], 201);
     }
 
     public function show(int $id): JsonResponse
     {
-        $record = Department::with('unit')->findOrFail($id);
+        $record = Department::with(['unit', 'warehouse'])->findOrFail($id);
 
         return response()->json(['data' => $record]);
     }
@@ -60,9 +65,14 @@ class DepartmentApiController extends Controller
     {
         $record = Department::findOrFail($id);
 
+        if ($request->has('warehouse_id') && ! $request->has('warehouses_id')) {
+            $request->merge(['warehouses_id' => $request->input('warehouse_id')]);
+        }
+
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:45|unique:departments,name,'.$id,
             'units_id' => 'nullable|exists:units,id',
+            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
             'status' => 'nullable|integer',
         ]);
 
@@ -71,7 +81,7 @@ class DepartmentApiController extends Controller
 
         return response()->json([
             'message' => 'Department updated successfully',
-            'data' => $record->load('unit'),
+            'data' => $record->load(['unit', 'warehouse']),
         ]);
     }
 
@@ -93,7 +103,7 @@ class DepartmentApiController extends Controller
 
         return response()->json([
             'message' => 'Department status updated successfully',
-            'data' => $record->load('unit'),
+            'data' => $record->load(['unit', 'warehouse']),
         ]);
     }
 

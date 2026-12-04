@@ -41,6 +41,8 @@ class ItemApiController extends Controller
             'classification',
             'category',
             'facility',
+            'defaultWarehouse',
+            'warehouse',
             'unitOfMeasurement',
             'smallestUnit',
             'greatestUnit',
@@ -71,8 +73,14 @@ class ItemApiController extends Controller
             'categories_id' => 'nullable|exists:categories,id',
             'classifications_id' => $req.'|exists:classifications,id',
             'facilities_id' => $req.'|exists:facilities,id',
+            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
+            'warehouse_id' => 'nullable|integer|exists:warehouses,id',
+            'default_warehouse_id' => 'nullable|integer|exists:warehouses,id',
             'origins_id' => 'nullable|exists:origins,id',
             'item_types_id' => 'nullable|exists:item_types,id',
+            'usage_type' => 'nullable|string|max:30',
+            'item_category' => 'nullable|string|max:40',
+            'is_production' => 'nullable|boolean',
             'units_of_measurements_id' => $req.'|exists:units_of_measurements,id',
             'smallest_unit_id' => 'nullable|exists:units_of_measurements,id',
             'greatest_unit_id' => 'nullable|exists:units_of_measurements,id',
@@ -120,6 +128,18 @@ class ItemApiController extends Controller
             }
         }
 
+        if ($request->filled('usage_type')) {
+            $query->where('usage_type', Item::normalizeUsageType($request->query('usage_type')));
+        } elseif ($request->has('is_production') && $request->query('is_production') !== '') {
+            $isProd = filter_var($request->query('is_production'), FILTER_VALIDATE_BOOLEAN);
+            $query->where('usage_type', $isProd ? Item::USAGE_PRODUCTION : Item::USAGE_NON_PRODUCTION);
+        }
+
+        $filterWarehouseId = $request->query('warehouses_id') ?? $request->query('warehouse_id') ?? $request->query('default_warehouse_id');
+        if (! empty($filterWarehouseId)) {
+            $query->where('warehouses_id', (int) $filterWarehouseId);
+        }
+
         $perPage = (int) $request->query('per_page', 10);
         $records = $query->latest('id')->paginate($perPage);
 
@@ -156,9 +176,7 @@ class ItemApiController extends Controller
     {
         $this->authorizeItemAction($request, 'create');
 
-        $validated = $request->validate(array_merge($this->itemValidationRules(), [
-            'warehouses_id' => 'nullable|integer|exists:warehouses,id',
-        ]));
+        $validated = $request->validate($this->itemValidationRules());
 
         if (empty($validated['code'])) {
             $nextId = (Item::max('id') ?? 0) + 1;
@@ -176,10 +194,10 @@ class ItemApiController extends Controller
         $actorId = $this->requireActorId($request);
         $validated['created_by'] = $actorId;
         $validated['updated_by'] = $actorId;
+        $validated = $this->normalizeItemClassificationAndWarehouse($request, $validated, true);
 
         $initialStock = (float) ($validated['stock'] ?? 0);
         $warehouseId = $validated['warehouses_id'] ?? Warehouse::query()->orderBy('id')->value('id');
-        unset($validated['warehouses_id']);
         $validated['stock'] = 0;
 
         $item = Item::create($validated);
@@ -228,6 +246,7 @@ class ItemApiController extends Controller
 
         $actorId = $this->requireActorId($request);
         $validated['updated_by'] = $actorId;
+        $validated = $this->normalizeItemClassificationAndWarehouse($request, $validated, false);
         // Prevent raw form edits from desynchronizing stock from warehouse_stocks / item_warehouse
         unset($validated['stock']);
 
@@ -276,5 +295,26 @@ class ItemApiController extends Controller
         );
 
         return response()->json(['message' => 'Item deleted successfully']);
+    }
+
+    private function normalizeItemClassificationAndWarehouse(Request $request, array $validated, bool $isCreate): array
+    {
+        if (array_key_exists('default_warehouse_id', $validated) && ! array_key_exists('warehouses_id', $validated)) {
+            $validated['warehouses_id'] = $validated['default_warehouse_id'];
+        } elseif (array_key_exists('warehouse_id', $validated) && ! array_key_exists('warehouses_id', $validated)) {
+            $validated['warehouses_id'] = $validated['warehouse_id'];
+        }
+        unset($validated['default_warehouse_id'], $validated['warehouse_id']);
+
+        if ($request->has('usage_type') || $request->has('item_category') || $request->has('is_production')) {
+            $isProd = $request->has('is_production') ? $request->boolean('is_production') : null;
+            $rawUsage = $validated['usage_type'] ?? $validated['item_category'] ?? null;
+            $validated['usage_type'] = Item::normalizeUsageType($rawUsage, $isProd);
+        } elseif ($isCreate) {
+            $validated['usage_type'] = Item::USAGE_PRODUCTION;
+        }
+        unset($validated['is_production'], $validated['item_category']);
+
+        return $validated;
     }
 }

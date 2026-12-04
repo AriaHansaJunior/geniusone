@@ -8,6 +8,7 @@ use App\Models\Master\Customs\HsCode;
 use App\Models\Master\Organization\JobNumber;
 use App\Models\Master\Partner\Origin;
 use App\Models\System\Auth\User;
+use App\Models\Warehouse\Facility\Warehouse;
 use App\Models\Warehouse\Inventory\WarehouseStock;
 use App\Traits\LogsActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,6 +21,10 @@ class Item extends Model
 {
     use HasFactory, LogsActivity, SoftDeletes;
 
+    public const USAGE_PRODUCTION = 'PRODUCTION';
+
+    public const USAGE_NON_PRODUCTION = 'NON_PRODUCTION';
+
     protected $table = 'items';
 
     protected $fillable = [
@@ -31,8 +36,10 @@ class Item extends Model
         'name',
         'trace_by_lot',
         'facilities_id',
+        'warehouses_id',
         'origins_id',
         'item_types_id',
+        'usage_type',
         'units_of_measurements_id',
         'unit_conversion',
         'netto',
@@ -55,6 +62,12 @@ class Item extends Model
         'job_number_id',
     ];
 
+    protected $appends = [
+        'item_category',
+        'warehouse_name',
+        'is_production',
+    ];
+
     public function classification(): BelongsTo
     {
         return $this->belongsTo(Classification::class, 'classifications_id');
@@ -68,6 +81,69 @@ class Item extends Model
     public function facility(): BelongsTo
     {
         return $this->belongsTo(Facility::class, 'facilities_id');
+    }
+
+    public function defaultWarehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'warehouses_id');
+    }
+
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'warehouses_id');
+    }
+
+    public static function normalizeUsageType(mixed $value, ?bool $isProduction = null): string
+    {
+        if ($isProduction !== null) {
+            return $isProduction ? self::USAGE_PRODUCTION : self::USAGE_NON_PRODUCTION;
+        }
+
+        $norm = strtoupper(str_replace(['-', ' '], '_', trim((string) $value)));
+        if (in_array($norm, ['NON_PRODUCTION', 'NON_PRODUKSI', 'NONPRODUKSI', 'INTERNAL', 'NONPROD'], true)) {
+            return self::USAGE_NON_PRODUCTION;
+        }
+
+        return self::USAGE_PRODUCTION;
+    }
+
+    public function resolvedUsageType(): string
+    {
+        return strtoupper((string) ($this->usage_type ?: self::USAGE_PRODUCTION)) === self::USAGE_NON_PRODUCTION
+            ? self::USAGE_NON_PRODUCTION
+            : self::USAGE_PRODUCTION;
+    }
+
+    public function isProductionItem(): bool
+    {
+        return $this->resolvedUsageType() === self::USAGE_PRODUCTION;
+    }
+
+    public function isNonProductionItem(): bool
+    {
+        return $this->resolvedUsageType() === self::USAGE_NON_PRODUCTION;
+    }
+
+    public function getItemCategoryAttribute(): string
+    {
+        return $this->isNonProductionItem() ? 'Non-Produksi' : 'Produksi';
+    }
+
+    public function getIsProductionAttribute(): bool
+    {
+        return $this->isProductionItem();
+    }
+
+    public function getWarehouseNameAttribute(): ?string
+    {
+        if ($this->relationLoaded('warehouse')) {
+            return $this->getRelation('warehouse')?->name;
+        }
+        if ($this->relationLoaded('defaultWarehouse')) {
+            return $this->getRelation('defaultWarehouse')?->name;
+        }
+
+        return null;
     }
 
     public function unitOfMeasurement(): BelongsTo

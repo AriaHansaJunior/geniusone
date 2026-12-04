@@ -34,7 +34,7 @@ class MaterialRequestApiController extends Controller
     {
         $query = RequestMaterial::query()
             ->with([
-                'department',
+                'department.warehouse',
                 'warehouse',
                 'typeOfRequest',
                 'destinationLocation',
@@ -154,10 +154,7 @@ class MaterialRequestApiController extends Controller
             ? DestinationLocation::find($validated['destination_location_id'])
             : (! empty($validated['destinationLocation']) ? DestinationLocation::where('name', $validated['destinationLocation'])->first() : null);
 
-        $whId = $validated['warehouses_id'] ?? $validated['warehouse_id'] ?? null;
-        $wh = $whId
-            ? Warehouse::find($whId)
-            : (! empty($validated['warehouse']) ? Warehouse::where('name', $validated['warehouse'])->first() : null);
+        $wh = $this->resolveAndValidateRmWarehouse($request, $actor, $dept);
 
         if (! $dept || ! $type || ! $wh) {
             return response()->json([
@@ -278,21 +275,6 @@ class MaterialRequestApiController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Approved material requests cannot be modified.'], 422);
         }
 
-        $wh = $request->filled('warehouses_id')
-            ? Warehouse::find($request->input('warehouses_id'))
-            : ($request->filled('warehouse')
-                ? Warehouse::where('name', $request->input('warehouse'))->first()
-                : ($r->warehouses_id ? Warehouse::find($r->warehouses_id) : null));
-
-        if (! $wh) {
-            return response()->json(['status' => 'error', 'message' => 'Warehouse must reference a valid master record.'], 422);
-        }
-
-        $resolvedItems = null;
-        if ($request->has('items') && is_array($request->input('items'))) {
-            $resolvedItems = $this->validateRequestedWarehouseStock($wh, $request->input('items'));
-        }
-
         $actor = $request->user();
         $requestedDept = $request->filled('departments_id')
             ? Department::find($request->input('departments_id'))
@@ -313,6 +295,20 @@ class MaterialRequestApiController extends Controller
                     'message' => 'Department cannot be overridden and must match the authenticated user\'s department.',
                 ], 422);
             }
+            $effectiveDept = $actorDept;
+        } else {
+            $effectiveDept = $requestedDept ?? ($r->departments_id ? Department::find($r->departments_id) : null);
+        }
+
+        $wh = $this->resolveAndValidateRmWarehouse($request, $actor, $effectiveDept, $r->warehouses_id ? Warehouse::find($r->warehouses_id) : null);
+
+        if (! $wh) {
+            return response()->json(['status' => 'error', 'message' => 'Warehouse must reference a valid master record.'], 422);
+        }
+
+        $resolvedItems = null;
+        if ($request->has('items') && is_array($request->input('items'))) {
+            $resolvedItems = $this->validateRequestedWarehouseStock($wh, $request->input('items'));
         }
 
         DB::transaction(function () use ($request, $r, $actorId, $actor, $wh, $resolvedItems, $requestedDept) {
@@ -599,7 +595,7 @@ class MaterialRequestApiController extends Controller
     private function findRecord(string $id): ?RequestMaterial
     {
         $relations = [
-            'department',
+            'department.warehouse',
             'warehouse',
             'typeOfRequest',
             'destinationLocation',
@@ -768,6 +764,8 @@ class MaterialRequestApiController extends Controller
             'destinationLocation' => $r->destinationLocation?->name ?? '',
             'departmentId' => $r->departments_id,
             'department' => $r->department?->name ?? '',
+            'departmentWarehouseId' => $r->department?->warehouses_id,
+            'departmentWarehouseName' => $r->department?->warehouse?->name ?? '',
             'typeOfRequestId' => $r->type_of_request_id,
             'typeOfRequest' => $r->typeOfRequest?->name ?? '',
             'jobNumberId' => $r->job_number_id,
@@ -790,5 +788,47 @@ class MaterialRequestApiController extends Controller
             'updatedBy' => $r->updatedByUser?->name ?? '',
             'items' => $items,
         ];
+    }
+
+    /**
+     * Resolve and strictly enforce the user/department's assigned warehouse when configured.
+     */
+    private function resolveAndValidateRmWarehouse(
+        Request $request,
+        $actor,
+        ?Department $dept,
+        ?Warehouse $fallbackWarehouse = null
+    ): ?Warehouse {
+        $requestedWhId = $request->input('warehouses_id') ?? $request->input('warehouse_id');
+        $requestedWhName = trim((string) $request->input('warehouse', ''));
+        $requestedWh = $requestedWhId
+            ? Warehouse::find($requestedWhId)
+            : ($requestedWhName !== '' ? Warehouse::where('name', $requestedWhName)->first() : null);
+
+        $assignedWhId = $actor?->warehouses_id ?: $dept?->warehouses_id;
+        if ($assignedWhId !== null) {
+            $assignedWh = Warehouse::find((int) $assignedWhId);
+            if (! $assignedWh) {
+                throw ValidationException::withMessages([
+                    'warehouses_id' => ['Authenticated user or department assigned warehouse was not found.'],
+                ]);
+            }
+
+            if (
+                (! empty($requestedWhId) && (int) $requestedWhId !== (int) $assignedWh->id)
+                || ($requestedWhName !== '' && (
+                    ($requestedWh && (int) $requestedWh->id !== (int) $assignedWh->id)
+                    || (! $requestedWh && strcasecmp($requestedWhName, (string) $assignedWh->name) !== 0)
+                ))
+            ) {
+                throw ValidationException::withMessages([
+                    'warehouses_id' => ["Warehouse cannot be overridden and must match the user/department assigned warehouse ({$assignedWh->name})."],
+                ]);
+            }
+
+            return $assignedWh;
+        }
+
+        return $requestedWh ?? $fallbackWarehouse;
     }
 }

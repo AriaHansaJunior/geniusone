@@ -230,7 +230,9 @@ class SystemContextApiController extends Controller
         $payload = Cache::remember(self::LOOKUPS_CACHE_KEY, now()->addMinutes(5), function () use ($referenceOptions): array {
             return [
                 'reference_options' => $referenceOptions,
-                'departments' => Department::orderBy('name')->get(['id', 'name', 'status']),
+                'departments' => Department::with('warehouse:id,code,name,status')
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'warehouses_id', 'status']),
                 'sections' => Section::orderBy('name')->get(['id', 'name', 'status']),
                 'warehouses' => Warehouse::with(['type', 'coordinates'])->orderBy('name')->get(),
                 'warehouse_coordinates' => WarehouseCoordinate::orderBy('name')->get(),

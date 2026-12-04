@@ -19,6 +19,8 @@ class PurchaseRequisitionItem extends Model
     protected $fillable = [
         'purchase_requisitions_id',
         'items_id',
+        'usage_type',
+        'is_production',
         'job_number_id',
         'job_number',
         'quantity',
@@ -31,6 +33,7 @@ class PurchaseRequisitionItem extends Model
     ];
 
     protected $casts = [
+        'is_production' => 'boolean',
         'is_closed' => 'boolean',
         'closed_at' => 'datetime',
     ];

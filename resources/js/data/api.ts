@@ -398,6 +398,11 @@ export async function downloadAuthenticatedFile(
     section?: string;
     date?: string;
     due_date: string;
+    pr_type?: string;
+    pr_category?: string;
+    is_internal?: boolean;
+    purpose_label?: string;
+    note?: string;
     items: Array<{
       items_id?: number;
       itemCode?: string;

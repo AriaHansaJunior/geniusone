@@ -91,7 +91,7 @@ class AuthApiController extends Controller
         $token = Str::random(60);
         \App\Support\ApiTokenResolver::storeIssuedToken($user, $token);
 
-        $user->load(['department:id,name', 'roleModel.permissions', 'directPermissions']);
+        $user->load(['department.warehouse', 'warehouse', 'roleModel.permissions', 'directPermissions']);
         $roleCode = $user->role ?: ($user->roleModel?->name ?? User::ROLE_VIEWER);
 
         return response()->json([
@@ -108,6 +108,10 @@ class AuthApiController extends Controller
                     'role_label' => $user->roleModel?->label ?? ucfirst($roleCode),
                     'department_id' => $user->departments_id,
                     'department_name' => $user->department?->name,
+                    'warehouse_id' => $user->warehouses_id,
+                    'warehouse_name' => $user->warehouse?->name,
+                    'effective_warehouse_id' => $user->resolveAssignedWarehouseId(),
+                    'effective_warehouse_name' => $user->resolveAssignedWarehouse()?->name,
                     'job_title' => $user->job_title,
                     'employee_id' => $user->employee_id,
                     'preferred_language' => $user->preferred_language ?? 'EN',
@@ -162,8 +166,9 @@ class AuthApiController extends Controller
             ], 401);
         }
 
-        $user->load(['department:id,name', 'roleModel.permissions', 'directPermissions']);
+        $user->load(['department.warehouse', 'warehouse', 'roleModel.permissions', 'directPermissions']);
         $roleCode = $user->role ?: ($user->roleModel?->name ?? User::ROLE_VIEWER);
+        $effectiveWarehouse = $user->resolveAssignedWarehouse();
 
         return response()->json([
             'status' => 'success',
@@ -176,6 +181,10 @@ class AuthApiController extends Controller
                 'role_label' => $user->roleModel?->label ?? ucfirst($roleCode),
                 'department_id' => $user->departments_id,
                 'department_name' => $user->department?->name,
+                'warehouse_id' => $user->warehouses_id,
+                'warehouse_name' => $user->warehouse?->name,
+                'effective_warehouse_id' => $effectiveWarehouse?->id,
+                'effective_warehouse_name' => $effectiveWarehouse?->name,
                 'job_title' => $user->job_title,
                 'employee_id' => $user->employee_id,
                 'preferred_language' => $user->preferred_language ?? 'EN',

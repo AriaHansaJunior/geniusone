@@ -93,6 +93,18 @@ Route::middleware(['auth', 'active'])->prefix('procurement')->group(function () 
     Route::post('/purchase-requisitions/{id}/items/{itemId}/toggle-close', [PurchaseRequisitionApiController::class, 'toggleCloseItem']);
     Route::get('/pr/{code}', [PurchaseRequisitionApiController::class, 'show'])->where('code', '.*');
 
+    // PR Internal (Non-Production Requisitions)
+    Route::get('/pr-internal', [PurchaseRequisitionApiController::class, 'internalIndex']);
+    Route::post('/pr-internal', [PurchaseRequisitionApiController::class, 'internalStore'])->middleware('permission:pr.create');
+    Route::put('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
+    Route::patch('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
+    Route::delete('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'destroy'])->middleware('permission:pr.delete');
+    Route::get('/pr-internal/{code}/attachment', [PurchaseRequisitionApiController::class, 'downloadAttachment'])->where('code', '.*(?<!/attachment)');
+    Route::post('/pr-internal/{code}/attachment', [PurchaseRequisitionApiController::class, 'uploadAttachment'])->where('code', '.*(?<!/attachment)')->middleware('permission:pr.update');
+    Route::post('/pr-internal/{id}/approve', [PurchaseRequisitionApiController::class, 'approve']);
+    Route::post('/pr-internal/{id}/reject', [PurchaseRequisitionApiController::class, 'reject']);
+    Route::get('/pr-internal/{code}', [PurchaseRequisitionApiController::class, 'show'])->where('code', '.*');
+
     // Purchase Order (PO)
     Route::get('/po', [PurchaseOrderApiController::class, 'index']);
     Route::post('/po', [PurchaseOrderApiController::class, 'store'])->middleware('permission:po.create');
@@ -451,6 +463,18 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/pr/{code}/attachment', [PurchaseRequisitionApiController::class, 'downloadAttachment'])->where('code', '.*(?<!/attachment)');
     Route::post('/pr/{code}/attachment', [PurchaseRequisitionApiController::class, 'uploadAttachment'])->where('code', '.*(?<!/attachment)')->middleware('permission:pr.update');
     Route::get('/pr/{code}', [PurchaseRequisitionApiController::class, 'show'])->where('code', '.*');
+
+    // PR Internal (Non-Production Requisitions)
+    Route::get('/pr-internal', [PurchaseRequisitionApiController::class, 'internalIndex']);
+    Route::post('/pr-internal', [PurchaseRequisitionApiController::class, 'internalStore'])->middleware('permission:pr.create');
+    Route::put('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
+    Route::patch('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
+    Route::delete('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'destroy'])->middleware('permission:pr.delete');
+    Route::get('/pr-internal/{code}/attachment', [PurchaseRequisitionApiController::class, 'downloadAttachment'])->where('code', '.*(?<!/attachment)');
+    Route::post('/pr-internal/{code}/attachment', [PurchaseRequisitionApiController::class, 'uploadAttachment'])->where('code', '.*(?<!/attachment)')->middleware('permission:pr.update');
+    Route::post('/pr-internal/{id}/approve', [PurchaseRequisitionApiController::class, 'approve']);
+    Route::post('/pr-internal/{id}/reject', [PurchaseRequisitionApiController::class, 'reject']);
+    Route::get('/pr-internal/{code}', [PurchaseRequisitionApiController::class, 'show'])->where('code', '.*');
 
     Route::get('/po', [PurchaseOrderApiController::class, 'index']);
     Route::post('/po', [PurchaseOrderApiController::class, 'store'])->middleware('permission:po.create');
