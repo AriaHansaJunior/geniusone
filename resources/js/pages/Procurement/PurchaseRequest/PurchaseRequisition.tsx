@@ -83,6 +83,10 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
   const columns = listColumns.pr;
   const [rows, setRows] = useState<TableRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [querySearch, setQuerySearch] = useState("");
 
   // Active filters and search states
   const [filterInputs, setFilterInputs] = useState<PRFilters>(initialFilters);
@@ -94,11 +98,25 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
   const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setQuerySearch(appliedSearch.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [appliedSearch]);
+
+  useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
-    fetchList("pr", { view: "table" })
+    fetchList("pr", {
+      view: "table",
+      perPage: pageSize,
+      page,
+      search: querySearch || undefined,
+    })
       .then((res) => {
         if (isMounted) {
+          setTotalRecords(res.meta?.total ?? res.rows.length);
           setRows(
             (res.rows || []).filter(
               (r: any) =>
@@ -114,9 +132,10 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [page, pageSize, querySearch]);
 
   const handleFilterChange = (key: string, value: any) => {
+    setPage(1);
     setFilterInputs((prev) => {
       const next = { ...prev, [key]: value };
       setAppliedFilters(next);
@@ -125,11 +144,13 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
   };
 
   const handleApplyFilters = () => {
+    setPage(1);
     setAppliedFilters({ ...filterInputs });
     setAppliedSearch(searchInput);
   };
 
   const handleResetFilters = () => {
+    setPage(1);
     setFilterInputs(initialFilters);
     setSearchInput("");
     setAppliedFilters(initialFilters);
@@ -502,6 +523,7 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
           <SearchField
             value={searchInput}
             onChange={(val) => {
+              setPage(1);
               setSearchInput(val);
               setAppliedSearch(val);
             }}
@@ -537,6 +559,16 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
           onDetail={onDetail}
           isLoading={isLoading}
           loadingMessage="Loading Purchase Requisitions..."
+          serverPagination={{
+            currentPage: page,
+            pageSize,
+            totalRecords,
+            onPageChange: setPage,
+            onPageSizeChange: (size) => {
+              setPage(1);
+              setPageSize(size);
+            },
+          }}
         />
       </section>
     </>

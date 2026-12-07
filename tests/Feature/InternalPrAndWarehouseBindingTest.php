@@ -422,13 +422,41 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             'sections_id' => $this->sectionDefault->id,
             'status' => 'Draft',
         ]);
+        PurchaseRequisition::create([
+            'pr_number' => 'PR-TABLE-002',
+            'pr_category' => PurchaseRequisition::CATEGORY_STANDARD,
+            'is_internal' => false,
+            'departments_id' => $this->deptProduction->id,
+            'creator' => $this->requester->id,
+            'date' => '2026-12-02',
+            'due_date' => '2026-12-16',
+            'sections_id' => $this->sectionDefault->id,
+            'status' => 'Draft',
+        ]);
+
+        $defaultPageResponse = $this->actingAs($this->requester, 'web')
+            ->getJson('/api/pr?view=table');
+        $defaultPageResponse->assertOk()
+            ->assertJsonCount(2, 'rows')
+            ->assertJsonPath('meta.per_page', 10)
+            ->assertJsonPath('meta.total', 2);
+
+        $searchResponse = $this->actingAs($this->requester, 'web')
+            ->getJson('/api/pr?view=table&per_page=10&search=Compact%20Table%20Material');
+        $searchResponse->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.prNumber', 'PR-TABLE-001')
+            ->assertJsonPath('meta.total', 1);
 
         $response = $this->actingAs($this->requester, 'web')
-            ->getJson('/api/pr?view=table');
+            ->getJson('/api/pr?view=table&per_page=1&page=2');
 
         $response->assertOk()
             ->assertJsonCount(1, 'rows')
             ->assertJsonPath('rows.0.prNumber', 'PR-TABLE-001')
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.per_page', 1)
+            ->assertJsonPath('meta.total', 2)
             ->assertJsonPath('rows.0.totalItem', 1)
             ->assertJsonPath('rows.0.totalQuantity', '3.5000')
             ->assertJsonPath('rows.0.remark', 'Compact row note')

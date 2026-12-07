@@ -353,7 +353,27 @@ class PurchaseRequisitionApiController extends Controller
             });
         }
 
-        $perPage = min(max((int) $request->query('per_page', 100), 1), 500);
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $searchLike = "%{$search}%";
+            $query->where(function ($builder) use ($searchLike) {
+                $builder->where('pr_number', 'like', $searchLike)
+                    ->orWhere('status', 'like', $searchLike)
+                    ->orWhereHas('department', fn ($department) => $department->where('name', 'like', $searchLike))
+                    ->orWhereHas('creatorUser', fn ($creator) => $creator->where('name', 'like', $searchLike))
+                    ->orWhereHas('items', function ($items) use ($searchLike) {
+                        $items->where('remark', 'like', $searchLike)
+                            ->orWhere('note', 'like', $searchLike)
+                            ->orWhereHas('item', function ($item) use ($searchLike) {
+                                $item->where('name', 'like', $searchLike)
+                                    ->orWhere('code', 'like', $searchLike);
+                            })
+                            ->orWhereHas('orderItems.purchaseOrder', fn ($order) => $order->where('po_number', 'like', $searchLike));
+                    });
+            });
+        }
+
+        $perPage = min(max((int) $request->query('per_page', 10), 1), 500);
         $paginated = $query->orderByDesc('id')->paginate($perPage);
 
         $rows = $paginated->getCollection()->values()->map(function ($pr, $idx) {

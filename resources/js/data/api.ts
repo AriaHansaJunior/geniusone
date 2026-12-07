@@ -3,6 +3,12 @@ import type { TableRow } from "../types";
 export interface ListResponse {
   stats: [string, string, string][];
   rows: TableRow[];
+  meta?: {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -238,7 +244,7 @@ function buildUrl(endpoint: string, params?: Record<string, string | number | un
  */
 export async function fetchList(
   module: "pr" | "po" | "report" | "warehouse",
-  searchOrParams: string | { search?: string; perPage?: number; view?: string } = ""
+  searchOrParams: string | { search?: string; perPage?: number; page?: number; view?: string } = ""
 ): Promise<ListResponse> {
   const params: Record<string, string | number | undefined> = {};
   if (typeof searchOrParams === "string") {
@@ -246,6 +252,7 @@ export async function fetchList(
   } else if (searchOrParams && typeof searchOrParams === "object") {
     if (searchOrParams.search && String(searchOrParams.search).trim()) params.search = String(searchOrParams.search).trim();
     if (searchOrParams.perPage) params.per_page = searchOrParams.perPage;
+    if (searchOrParams.page) params.page = searchOrParams.page;
     if (searchOrParams.view) params.view = searchOrParams.view;
   }
 
@@ -259,6 +266,7 @@ export async function fetchList(
     return {
       stats: Array.isArray(data?.stats) ? data.stats : [],
       rows: Array.isArray(data?.rows) ? data.rows : [],
+      meta: data?.meta && typeof data.meta === "object" ? data.meta : undefined,
     };
   } catch (error) {
     console.warn(`[GeniusOne API] Error fetching ${module}:`, error);

@@ -57,6 +57,13 @@ interface DataTableProps {
   emptyTitle?: string;
   isLoading?: boolean;
   loadingMessage?: string;
+  serverPagination?: {
+    currentPage: number;
+    pageSize: number;
+    totalRecords: number;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
+  };
 }
 
 export function DataTable({
@@ -68,11 +75,14 @@ export function DataTable({
   emptyTitle = "No matching documents",
   isLoading = false,
   loadingMessage = "Loading records...",
+  serverPagination,
 }: DataTableProps) {
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(25);
+  const [localCurrentPage, setLocalCurrentPage] = React.useState(1);
+  const [localPageSize, setLocalPageSize] = React.useState(25);
   const [sortField, setSortField] = React.useState<string | null>(null);
   const [sortDirection, setSortDirection] = React.useState<"none" | "asc" | "desc">("none");
+  const currentPage = serverPagination?.currentPage ?? localCurrentPage;
+  const pageSize = serverPagination?.pageSize ?? localPageSize;
 
   const visibleColumns = React.useMemo(
     () => columns.filter((col) => col.key !== "actions"),
@@ -80,8 +90,8 @@ export function DataTable({
   );
 
   React.useEffect(() => {
-    setCurrentPage(1);
-  }, [rows, sortField, sortDirection]);
+    if (!serverPagination) setLocalCurrentPage(1);
+  }, [rows, sortField, sortDirection, serverPagination]);
 
   const sortedRows = React.useMemo(() => {
     if (!sortField || sortDirection === "none") return rows;
@@ -135,12 +145,12 @@ export function DataTable({
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const totalRecords = serverPagination?.totalRecords ?? sortedRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
-  const displayedRows = sortedRows.slice(
-    (safeCurrentPage - 1) * pageSize,
-    safeCurrentPage * pageSize
-  );
+  const displayedRows = serverPagination
+    ? sortedRows
+    : sortedRows.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
 
   return (
     <div className="table-frame">
@@ -368,13 +378,17 @@ export function DataTable({
         </table>
       </div>
       <Pagination
-        totalRecords={sortedRows.length}
+        totalRecords={totalRecords}
         currentPage={safeCurrentPage}
         pageSize={pageSize}
-        onPageChange={setCurrentPage}
+        onPageChange={serverPagination?.onPageChange ?? setLocalCurrentPage}
         onPageSizeChange={(newSize) => {
-          setPageSize(newSize);
-          setCurrentPage(1);
+          if (serverPagination) {
+            serverPagination.onPageSizeChange(newSize);
+          } else {
+            setLocalPageSize(newSize);
+            setLocalCurrentPage(1);
+          }
         }}
       />
     </div>
