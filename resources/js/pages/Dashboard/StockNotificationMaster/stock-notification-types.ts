@@ -9,6 +9,7 @@ export interface StockNotificationRecord {
   bufferQuantity: number;
   triggerCondition: "Stock <= Buffer" | "Stock < Buffer";
   notificationLevel: "Critical" | "Warning" | "Standard";
+  isTriggered?: boolean;
   status: "Active" | "Inactive";
   lastTriggered?: string;
   notes?: string;

@@ -47,6 +47,10 @@ class PurchaseRequisitionApiController extends Controller
      */
     public function index(Request $request)
     {
+        if ($request->query('view') === 'table') {
+            return $this->tableIndex($request);
+        }
+
         $query = PurchaseRequisition::with([
             'department',
             'section',
@@ -220,8 +224,6 @@ class PurchaseRequisitionApiController extends Controller
 
             return [
                 'id' => $pr->id,
-                '_id' => "pr-{$pr->id}",
-                '_type' => 'pr',
                 '_rawNumber' => $pr->pr_number,
                 '_rawStatus' => $status,
                 '_rawDate' => $this->safeFormatDate($pr->date, 'd-M-Y', $pr->created_at?->format('d-M-Y') ?? '-'),
@@ -305,6 +307,152 @@ class PurchaseRequisitionApiController extends Controller
             'initialData' => ['stats' => $stats, 'rows' => $rows],
         ] : [
             'page' => 'pr',
+        ]);
+    }
+
+    /**
+     * Return only the fields needed by the Purchase Requisition listing table.
+     */
+    private function tableIndex(Request $request)
+    {
+        $query = PurchaseRequisition::query()
+            ->select([
+                'id',
+                'pr_number',
+                'departments_id',
+                'creator',
+                'date',
+                'due_date',
+                'status',
+                'created_at',
+            ])
+            ->with([
+                'department:id,name',
+                'creatorUser:id,name',
+                'items:id,purchase_requisitions_id,items_id,job_number_id,job_number,quantity,remark,note,is_closed',
+                'items.item:id,name,code',
+                'items.jobNumberModel:id,code,name',
+                'items.orderItems:pr_has_items_id,order,purchase_order_id',
+                'items.orderItems.purchaseOrder:id,po_number',
+                'approvals:purchase_requisitions_id,approval_ke,status',
+            ]);
+
+        if ($request->filled('pr_category')) {
+            $category = strtoupper(trim((string) $request->query('pr_category')));
+            if (in_array($category, [PurchaseRequisition::CATEGORY_STANDARD, PurchaseRequisition::CATEGORY_INTERNAL], true)) {
+                $query->where('pr_category', $category);
+            }
+        } elseif ($request->has('is_internal') && $request->query('is_internal') !== '') {
+            $query->where('is_internal', filter_var($request->query('is_internal'), FILTER_VALIDATE_BOOLEAN));
+        } else {
+            $query->where(function ($builder) {
+                $builder->whereNull('is_internal')->orWhere('is_internal', false);
+            })->where(function ($builder) {
+                $builder->whereNull('pr_category')
+                    ->orWhereRaw('UPPER(pr_category) <> ?', [PurchaseRequisition::CATEGORY_INTERNAL]);
+            });
+        }
+
+        $perPage = min(max((int) $request->query('per_page', 100), 1), 500);
+        $paginated = $query->orderByDesc('id')->paginate($perPage);
+
+        $rows = $paginated->getCollection()->values()->map(function ($pr, $idx) {
+            $items = $pr->items;
+            $firstItem = $items->first();
+            $creatorName = $pr->creatorUser?->name ?? '—';
+            $createdTime = $pr->created_at
+                ? $pr->created_at->format('d-m-Y H:i')
+                : ($pr->date ?? '-');
+            $status = $pr->status ?? 'Draft';
+            $baseApprovalStatus = $status;
+            $appr2 = $pr->approvals->firstWhere('approval_ke', '2');
+            $appr1 = $pr->approvals->firstWhere('approval_ke', '1');
+            $isApproved2 = $status === 'Approved' || ($appr2 && (int) $appr2->status === 1);
+            $isApproved1 = $isApproved2
+                || $status === 'Waiting for Approve 2'
+                || ($appr1 && (int) $appr1->status === 1);
+
+            $allClosed = $items->isNotEmpty() && $items->every(fn ($item) => (bool) $item->is_closed);
+            $hasClosed = $items->contains(fn ($item) => (bool) $item->is_closed);
+            $unclosedItems = $items->filter(fn ($item) => ! (bool) $item->is_closed);
+            $itemsFullyOrdered = $unclosedItems->filter(function ($item) {
+                return $item->orderItems->isNotEmpty()
+                    && (float) $item->orderItems->sum('order') >= (float) $item->quantity;
+            });
+
+            if ($allClosed) {
+                $status = 'Closing';
+            } elseif ($isApproved2 && $unclosedItems->isNotEmpty() && $itemsFullyOrdered->count() >= $unclosedItems->count()) {
+                $status = 'Ordered';
+            } elseif ($isApproved2) {
+                $status = 'Outstanding';
+            } elseif ($hasClosed && in_array($status, ['Approved', 'Approved 1', 'Approved 2'], true)) {
+                $status = 'Partial Closing';
+            }
+
+            $prRemark = $firstItem?->note ?? $firstItem?->remark ?? '';
+            $poNumbers = $items->flatMap(fn ($item) => $item->orderItems->map(
+                fn ($orderItem) => $orderItem->purchaseOrder?->po_number
+            ))->filter()->unique()->values();
+            $jobNumbers = $items->map(fn ($item) => $this->resolveItemJobNumberLabel($item))
+                ->filter(fn ($value) => $value !== '—')
+                ->unique()
+                ->values();
+            $jobNumber = $jobNumbers->isNotEmpty() ? $jobNumbers->join(', ') : '—';
+            $poNumber = $poNumbers->isNotEmpty() ? $poNumbers->join(', ') : '—';
+            $date = $this->safeFormatDate(
+                $pr->date,
+                'd-M-Y',
+                $pr->created_at?->format('d-M-Y') ?? '-'
+            );
+            $dueDate = $this->safeFormatDate($pr->due_date);
+            $department = $pr->department?->name ?? '—';
+            $itemSearch = $items->flatMap(fn ($item) => [
+                $item->item?->name,
+                $item->item?->code,
+                $item->remark,
+                $item->note,
+            ])->filter()->join(' ');
+
+            return [
+                'id' => $pr->id,
+                '_rawNumber' => $pr->pr_number,
+                '_rawStatus' => $status,
+                '_rawDate' => $date,
+                '_rawDueDate' => $dueDate,
+                '_rawDept' => $department,
+                '_rawRemark' => $prRemark,
+                '_rawCreatedBy' => "{$creatorName} {$createdTime}",
+                '_rawJob' => $jobNumber,
+                '_rawPr' => $pr->pr_number,
+                'no' => $idx + 1,
+                'prNumber' => $pr->pr_number,
+                'date' => $date,
+                'dueDate' => $dueDate,
+                'jobNumber' => $jobNumber,
+                'deptRequest' => $department,
+                'totalItem' => $items->count(),
+                'totalQuantity' => number_format((float) $items->sum('quantity'), 4),
+                'remark' => $prRemark,
+                'status' => $status,
+                'createdBy' => $creatorName,
+                '_search' => "{$pr->pr_number} {$department} {$creatorName} {$status} {$prRemark} {$poNumber} {$itemSearch}",
+                'is_approved' => $isApproved2,
+                'is_approved_1' => $isApproved1,
+                'is_approved_2' => $isApproved2,
+                'approval_status' => $baseApprovalStatus,
+            ];
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'rows' => $rows,
+            'meta' => [
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'per_page' => $paginated->perPage(),
+                'total' => $paginated->total(),
+            ],
         ]);
     }
 

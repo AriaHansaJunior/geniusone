@@ -20,7 +20,6 @@ import type {
   SortDirection,
 } from "./dashboard-rate-types";
 import type { ReceiveNoteRecord } from "../Exim/ReceiveNote/receive-note-types";
-import type { RequestMaterialRecord } from "../Warehouse/Request/RequestMaterial/request-material-types";
 import type { StockNotificationRecord } from "./StockNotificationMaster/stock-notification-types";
 
 interface DashboardProps {
@@ -33,8 +32,6 @@ interface DashboardProps {
   onNavigateRequestMaterialDetail?: (id: string) => void;
   onNavigateTransferStockReturnDetail?: (code: string) => void;
   onNavigateStockTransferDetail?: (code: string) => void;
-  receiveNoteRecords?: ReceiveNoteRecord[];
-  requestMaterialRecords?: RequestMaterialRecord[];
   onReceiveNotesUpdate?: React.Dispatch<React.SetStateAction<ReceiveNoteRecord[]>>;
 }
 
@@ -76,8 +73,6 @@ export function Dashboard({
   onNavigateRequestMaterialDetail,
   onNavigateTransferStockReturnDetail,
   onNavigateStockTransferDetail,
-  receiveNoteRecords,
-  requestMaterialRecords,
   onReceiveNotesUpdate,
 }: DashboardProps = {}) {
   const defaultEndDate = useMemo(() => {
@@ -440,8 +435,6 @@ export function Dashboard({
         onNavigateReceiveNoteDetail={onNavigateReceiveNoteDetail}
         onNavigateRequestMaterialDetail={onNavigateRequestMaterialDetail}
         onNavigateTransferStockReturnDetail={onNavigateTransferStockReturnDetail}
-        receiveNoteRecords={receiveNoteRecords}
-        requestMaterialRecords={requestMaterialRecords}
         onReceiveNotesUpdate={onReceiveNotesUpdate}
       />
 

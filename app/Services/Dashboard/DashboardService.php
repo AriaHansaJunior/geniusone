@@ -161,11 +161,20 @@ class DashboardService
 
         $search = trim((string) ($filters['search'] ?? ''));
         $statusFilter = strtolower(trim((string) ($filters['status'] ?? '')));
+        $perPage = min(max((int) ($filters['per_page'] ?? 50), 1), 200);
+        $page = max((int) ($filters['page'] ?? 1), 1);
+        $candidateLimit = $statusFilter === '' || $statusFilter === 'all'
+            ? $perPage * $page
+            : null;
 
         $entries = collect();
+        $total = 0;
         foreach ($modules as $module) {
+            if ($candidateLimit !== null) {
+                $total += $this->trackingBaseQuery($module, $effectiveCreatorId, $search)->count();
+            }
             $entries = $entries->concat(
-                $this->fetchTrackedDocumentsForModule($module, $effectiveCreatorId, $search)
+                $this->fetchTrackedDocumentsForModule($module, $effectiveCreatorId, $search, $candidateLimit)
             );
         }
 
@@ -184,9 +193,9 @@ class DashboardService
 
         $sorted = $entries->sortByDesc(fn (array $row) => $row['created_at_ts'] ?? 0)->values();
 
-        $perPage = min(max((int) ($filters['per_page'] ?? 50), 1), 200);
-        $page = max((int) ($filters['page'] ?? 1), 1);
-        $total = $sorted->count();
+        if ($candidateLimit === null) {
+            $total = $sorted->count();
+        }
         $lastPage = max((int) ceil($total / $perPage), 1);
         $sliced = $sorted->forPage($page, $perPage)->values()->map(function (array $row) {
             unset($row['created_at_ts']);
@@ -213,7 +222,6 @@ class DashboardService
     public function getRoleOverview(User $user): array
     {
         $aggregation = $this->getCompletionAggregation($user);
-        $tracking = $this->getDocumentTracking($user, ['per_page' => 10, 'page' => 1]);
 
         $canSeeAlerts = $user->isAdmin() || $user->hasRole([
             User::ROLE_WAREHOUSE,
@@ -236,10 +244,173 @@ class DashboardService
             ],
             'accessible_modules' => $aggregation['accessible_modules'],
             'completion_aggregation' => $aggregation,
-            'recent_tracking' => $tracking['rows'],
-            'tracking_total' => $tracking['meta']['total'],
             'stock_notifications_enabled_count' => $canSeeAlerts ? $alertsCount : null,
         ];
+    }
+
+    /**
+     * Return only the compact fields displayed by the dashboard approval queue.
+     */
+    public function getPendingApprovals(): array
+    {
+        $terminalStatuses = [
+            'Approved',
+            'Approved 2',
+            'Completed',
+            'Ordered',
+            'Outstanding',
+            'Closing',
+            'Closed',
+            'Partial Closing',
+            'Rejected',
+        ];
+
+        $pending = collect();
+        $queries = [
+            [
+                'module' => 'purchase_requisition',
+                'doc_type' => 'PR',
+                'query' => DB::table('purchase_requisitions as pr')
+                    ->leftJoin('departments as d', 'd.id', '=', 'pr.departments_id')
+                    ->whereNull('pr.deleted_at')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('pr.status')->orWhereNotIn('pr.status', $terminalStatuses);
+                    })
+                    ->select('pr.id', 'pr.pr_number as document_number', 'pr.date as document_date', 'pr.created_at', 'pr.status', 'd.name as party')
+                    ->selectRaw('NULL as amount, NULL as currency'),
+            ],
+            [
+                'module' => 'purchase_order',
+                'doc_type' => 'PO',
+                'query' => DB::table('purchase_order as po')
+                    ->leftJoin('supliers as s', 's.id', '=', 'po.supliers_id')
+                    ->leftJoin('valutas as v', 'v.id', '=', 'po.valutas_id')
+                    ->leftJoinSub(
+                        DB::table('purchase_order_has_purchase_requisitions')
+                            ->whereNull('deleted_at')
+                            ->select('purchase_order_id')
+                            ->selectRaw('SUM(grand_total) as amount')
+                            ->groupBy('purchase_order_id'),
+                        'po_totals',
+                        'po_totals.purchase_order_id',
+                        '=',
+                        'po.id'
+                    )
+                    ->whereNull('po.deleted_at')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('po.status')->orWhereNotIn('po.status', $terminalStatuses);
+                    })
+                    ->select('po.id', 'po.po_number as document_number', 'po.date as document_date', 'po.created_at', 'po.status', 's.name as party', 'po_totals.amount', 'v.code as currency'),
+            ],
+            [
+                'module' => 'receive_note',
+                'doc_type' => 'Receive Note',
+                'query' => DB::table('receive_note as rn')
+                    ->leftJoin('supliers as s', 's.id', '=', 'rn.supliers_id')
+                    ->leftJoin('currencies as c', 'c.id', '=', 'rn.currencies_id')
+                    ->leftJoinSub(
+                        DB::table('purchase_order_has_receive_note')
+                            ->whereNull('deleted_at')
+                            ->select('receive_note_id')
+                            ->selectRaw('SUM(grand_total) as amount')
+                            ->groupBy('receive_note_id'),
+                        'rn_totals',
+                        'rn_totals.receive_note_id',
+                        '=',
+                        'rn.id'
+                    )
+                    ->whereNull('rn.deleted_at')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('rn.status')->orWhereNotIn('rn.status', $terminalStatuses);
+                    })
+                    ->select('rn.id', 'rn.rn_number as document_number', 'rn.arrival_date as document_date', 'rn.created_at', 'rn.status', 's.name as party', 'rn_totals.amount', 'c.name as currency'),
+            ],
+            [
+                'module' => 'bpb',
+                'doc_type' => 'Receive Material (BPB)',
+                'query' => DB::table('bpb_receive_material as bpb')
+                    ->leftJoin('users as u', 'u.id', '=', 'bpb.creator_id')
+                    ->whereNull('bpb.deleted_at')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('bpb.status')->orWhereNotIn('bpb.status', $terminalStatuses);
+                    })
+                    ->select('bpb.id', 'bpb.bpb_number as document_number', 'bpb.receive_date as document_date', 'bpb.created_at', 'bpb.status', 'u.name as party')
+                    ->selectRaw('NULL as amount, NULL as currency'),
+            ],
+            [
+                'module' => 'request_material',
+                'doc_type' => 'Request Material',
+                'query' => DB::table('request_material as rm')
+                    ->leftJoin('departments as d', 'd.id', '=', 'rm.departments_id')
+                    ->leftJoin('users as u', 'u.id', '=', 'rm.creator')
+                    ->whereNull('rm.deleted_at')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('rm.status')->orWhereNotIn('rm.status', $terminalStatuses);
+                    })
+                    ->select('rm.id', 'rm.request_number as document_number', 'rm.request_date as document_date', 'rm.created_at', 'rm.status', 'u.name as party')
+                    ->selectRaw('NULL as amount, NULL as currency'),
+            ],
+            [
+                'module' => 'transfer_stock_return',
+                'doc_type' => 'Transfer Stock Return',
+                'query' => DB::table('transfer_stock_returns as tsr')
+                    ->leftJoin('users as u', 'u.id', '=', 'tsr.creator_id')
+                    ->where(function ($query) use ($terminalStatuses) {
+                        $query->whereNull('tsr.status')->orWhereNotIn('tsr.status', $terminalStatuses);
+                    })
+                    ->select('tsr.id', 'tsr.return_number as document_number', 'tsr.return_date as document_date', 'tsr.created_at', 'tsr.status', 'u.name as party')
+                    ->selectRaw('NULL as amount, NULL as currency'),
+            ],
+        ];
+
+        foreach ($queries as $source) {
+            foreach ($source['query']->get() as $row) {
+                if (empty($row->document_number)) {
+                    continue;
+                }
+
+                $dateValue = $row->document_date ?: $row->created_at;
+                $timestamp = $this->toTimestamp($dateValue);
+                $rawStatus = strtolower(trim((string) $row->status));
+                $tier = in_array($rawStatus, ['waiting for approve 2', 'approved 1', 'waiting_approve_2', 'approved_1'], true) ? 2 : 1;
+                $amount = $row->amount !== null ? (float) $row->amount : null;
+
+                $item = [
+                    'id' => strtolower($source['doc_type']).'-'.$row->id,
+                    'module' => $source['module'],
+                    'docType' => $source['doc_type'],
+                    'docNumber' => (string) $row->document_number,
+                    'date' => $this->formatDashboardDate($dateValue),
+                    'party' => (string) ($row->party ?: '—'),
+                    'amountFormatted' => $amount === null
+                        ? '—'
+                        : trim((string) $row->currency).' '.number_format($amount, 2),
+                    'amountNumeric' => $amount ?? 0,
+                    'status' => $tier === 2 ? 'WAITING_APPROVE_2' : 'WAITING_APPROVE_1',
+                    'createdAtRaw' => $timestamp * 1000,
+                ];
+                if ($source['module'] === 'transfer_stock_return') {
+                    $item['rawId'] = (string) $row->id;
+                }
+
+                $pending->push($item);
+            }
+        }
+
+        return $pending->sortByDesc('createdAtRaw')->values()->all();
+    }
+
+    private function formatDashboardDate($value): string
+    {
+        if (empty($value)) {
+            return '-';
+        }
+
+        try {
+            return Carbon::parse($value)->format('d-M-Y');
+        } catch (\Throwable) {
+            return (string) $value;
+        }
     }
 
     private function canAccessModule(User $user, string $module, array $allowedRoles, array $allowedPermissions): bool
@@ -317,10 +488,8 @@ class DashboardService
             $query->where($creatorColumn, $user->id);
         }
 
-        // Count strictly distinct primary keys from non-deleted rows (softDeletes applied by model)
-        $rows = (clone $query)->select(['id', 'status'])->get();
-        $total = $rows->count();
-        $completed = $rows->filter(fn ($r) => in_array((string) $r->getRawOriginal('status') ?: (string) $r->status, $completedStatuses, true))->count();
+        $total = (clone $query)->count();
+        $completed = (clone $query)->whereIn('status', $completedStatuses)->count();
         $incomplete = max(0, $total - $completed);
 
         return [
@@ -334,21 +503,29 @@ class DashboardService
 
     private function aggregatePurchaseOrderModule(User $user, bool $isGlobalScope): array
     {
-        $query = PurchaseOrder::with('poType');
+        $query = PurchaseOrder::query();
         if (! $isGlobalScope) {
             $query->where('creator_id', $user->id);
         }
 
-        $rows = $query->get();
-        $total = $rows->count();
-        $completed = $rows->filter(function (PurchaseOrder $po) {
-            $status = (string) ($po->getRawOriginal('status') ?: $po->status);
-            if ($po->isServiceOrder()) {
-                return $status === 'Closed';
-            }
-
-            return in_array($status, ['Approved', 'Approved 2', 'Closed'], true);
-        })->count();
+        $total = (clone $query)->count();
+        $completed = (clone $query)
+            ->where(function (Builder $statusQuery) {
+                $statusQuery
+                    ->where('status', 'Closed')
+                    ->orWhere(function (Builder $approvedQuery) {
+                        $approvedQuery
+                            ->whereIn('status', ['Approved', 'Approved 2'])
+                            ->whereRaw("UPPER(COALESCE(order_category, '')) <> ?", ['SERVICE'])
+                            ->whereDoesntHave('poType', function (Builder $typeQuery) {
+                                $typeQuery
+                                    ->whereRaw('UPPER(code) = ?', ['SRV'])
+                                    ->orWhereRaw('LOWER(name) LIKE ?', ['%jasa%'])
+                                    ->orWhereRaw('LOWER(name) LIKE ?', ['%service%']);
+                            });
+                    });
+            })
+            ->count();
 
         $incomplete = max(0, $total - $completed);
 
@@ -382,21 +559,64 @@ class DashboardService
         ];
     }
 
-    private function fetchTrackedDocumentsForModule(string $module, ?int $creatorId, string $search): Collection
+    private function trackingBaseQuery(string $module, ?int $creatorId, string $search): Builder
+    {
+        $query = match ($module) {
+            'PR' => PurchaseRequisition::query(),
+            'PO' => PurchaseOrder::query(),
+            'RN' => ReceiveNote::query(),
+            'BPB' => BpbReceiveMaterial::query(),
+            'RM' => RequestMaterial::query(),
+            'TSR' => TransferStockReturn::query(),
+            'STOCK_TRANSFER' => WarehouseStockTransfer::query(),
+            default => throw new \InvalidArgumentException("Unsupported tracking module: {$module}"),
+        };
+
+        if ($creatorId !== null) {
+            $creatorColumn = match ($module) {
+                'PR', 'RM' => 'creator',
+                'STOCK_TRANSFER' => 'creator_id',
+                default => 'creator_id',
+            };
+            $query->where($creatorColumn, $creatorId);
+        }
+
+        if ($search !== '') {
+            $numberColumn = match ($module) {
+                'PR' => 'pr_number',
+                'PO' => 'po_number',
+                'RN' => 'rn_number',
+                'BPB' => 'bpb_number',
+                'RM' => 'request_number',
+                'TSR' => 'return_number',
+                'STOCK_TRANSFER' => 'transfer_number',
+            };
+            $query->where($numberColumn, 'like', "%{$search}%");
+        }
+
+        return $query;
+    }
+
+    private function fetchTrackedDocumentsForModule(
+        string $module,
+        ?int $creatorId,
+        string $search,
+        ?int $limit = null
+    ): Collection
     {
         return match ($module) {
-            'PR' => $this->trackPurchaseRequisitions($creatorId, $search),
-            'PO' => $this->trackPurchaseOrders($creatorId, $search),
-            'RN' => $this->trackReceiveNotes($creatorId, $search),
-            'BPB' => $this->trackBpbs($creatorId, $search),
-            'RM' => $this->trackRequestMaterials($creatorId, $search),
-            'TSR' => $this->trackTransferStockReturns($creatorId, $search),
-            'STOCK_TRANSFER' => $this->trackStockTransfers($creatorId, $search),
+            'PR' => $this->trackPurchaseRequisitions($creatorId, $search, $limit),
+            'PO' => $this->trackPurchaseOrders($creatorId, $search, $limit),
+            'RN' => $this->trackReceiveNotes($creatorId, $search, $limit),
+            'BPB' => $this->trackBpbs($creatorId, $search, $limit),
+            'RM' => $this->trackRequestMaterials($creatorId, $search, $limit),
+            'TSR' => $this->trackTransferStockReturns($creatorId, $search, $limit),
+            'STOCK_TRANSFER' => $this->trackStockTransfers($creatorId, $search, $limit),
             default => collect(),
         };
     }
 
-    private function trackPurchaseRequisitions(?int $creatorId, string $search): Collection
+    private function trackPurchaseRequisitions(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = PurchaseRequisition::query();
         if ($creatorId !== null) {
@@ -406,7 +626,10 @@ class DashboardService
             $query->where('pr_number', 'like', "%{$search}%");
         }
 
-        $prs = $query->orderByDesc('id')->get();
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+        $prs = $query->orderByRaw('COALESCE(created_at, date) DESC')->orderByDesc('id')->get();
         if ($prs->isEmpty()) {
             return collect();
         }
@@ -451,7 +674,7 @@ class DashboardService
         });
     }
 
-    private function trackPurchaseOrders(?int $creatorId, string $search): Collection
+    private function trackPurchaseOrders(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = PurchaseOrder::with(['poType', 'closures']);
         if ($creatorId !== null) {
@@ -461,7 +684,10 @@ class DashboardService
             $query->where('po_number', 'like', "%{$search}%");
         }
 
-        $pos = $query->orderByDesc('id')->get();
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+        $pos = $query->orderByRaw('COALESCE(created_at, date) DESC')->orderByDesc('id')->get();
         if ($pos->isEmpty()) {
             return collect();
         }
@@ -541,7 +767,7 @@ class DashboardService
         });
     }
 
-    private function trackReceiveNotes(?int $creatorId, string $search): Collection
+    private function trackReceiveNotes(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = ReceiveNote::query();
         if ($creatorId !== null) {
@@ -551,7 +777,10 @@ class DashboardService
             $query->where('rn_number', 'like', "%{$search}%");
         }
 
-        $rns = $query->orderByDesc('id')->get();
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+        $rns = $query->orderByRaw('COALESCE(created_at, arrival_date) DESC')->orderByDesc('id')->get();
         if ($rns->isEmpty()) {
             return collect();
         }
@@ -593,7 +822,7 @@ class DashboardService
         });
     }
 
-    private function trackBpbs(?int $creatorId, string $search): Collection
+    private function trackBpbs(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = BpbReceiveMaterial::query();
         if ($creatorId !== null) {
@@ -603,7 +832,11 @@ class DashboardService
             $query->where('bpb_number', 'like', "%{$search}%");
         }
 
-        return $query->orderByDesc('id')->get()->map(function (BpbReceiveMaterial $bpb) {
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->orderByRaw('COALESCE(created_at, receive_date) DESC')->orderByDesc('id')->get()->map(function (BpbReceiveMaterial $bpb) {
             $status = $bpb->status;
 
             return [
@@ -621,7 +854,7 @@ class DashboardService
         });
     }
 
-    private function trackRequestMaterials(?int $creatorId, string $search): Collection
+    private function trackRequestMaterials(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = RequestMaterial::with('department');
         if ($creatorId !== null) {
@@ -631,7 +864,10 @@ class DashboardService
             $query->where('request_number', 'like', "%{$search}%");
         }
 
-        $rms = $query->orderByDesc('id')->get();
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+        $rms = $query->orderByRaw('COALESCE(created_at, request_date) DESC')->orderByDesc('id')->get();
         if ($rms->isEmpty()) {
             return collect();
         }
@@ -664,7 +900,7 @@ class DashboardService
         });
     }
 
-    private function trackTransferStockReturns(?int $creatorId, string $search): Collection
+    private function trackTransferStockReturns(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = TransferStockReturn::with('requestMaterial');
         if ($creatorId !== null) {
@@ -674,7 +910,11 @@ class DashboardService
             $query->where('return_number', 'like', "%{$search}%");
         }
 
-        return $query->orderByDesc('id')->get()->map(function (TransferStockReturn $tsr) {
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->orderByRaw('COALESCE(created_at, return_date) DESC')->orderByDesc('id')->get()->map(function (TransferStockReturn $tsr) {
             $status = $tsr->status;
 
             return [
@@ -691,7 +931,7 @@ class DashboardService
         });
     }
 
-    private function trackStockTransfers(?int $creatorId, string $search): Collection
+    private function trackStockTransfers(?int $creatorId, string $search, ?int $limit = null): Collection
     {
         $query = WarehouseStockTransfer::with(['sourceWarehouse', 'destinationWarehouse']);
         if ($creatorId !== null) {
@@ -701,7 +941,11 @@ class DashboardService
             $query->where('transfer_number', 'like', "%{$search}%");
         }
 
-        return $query->orderByDesc('id')->get()->map(function (WarehouseStockTransfer $tr) {
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->orderByRaw('COALESCE(created_at, transfer_date) DESC')->orderByDesc('id')->get()->map(function (WarehouseStockTransfer $tr) {
             $status = (string) $tr->status;
 
             return [

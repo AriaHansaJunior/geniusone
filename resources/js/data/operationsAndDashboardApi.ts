@@ -848,6 +848,17 @@ export async function fetchStockAlertsApi(): Promise<StockNotificationRecord[]> 
   return res.data.map((r: any, idx: number) => mapStockNotificationRecord(r, idx, "Critical"));
 }
 
+export async function fetchDashboardStockAlertsApi(): Promise<StockNotificationRecord[]> {
+  const res = await apiGet<{ data: any[] }>("/api/dashboard/stock-alerts", { all: "true" });
+  if (!res?.data) return [];
+
+  return res.data.map((r: any, idx: number) => ({
+    ...mapStockNotificationRecord({ ...r, status: "Active" }, idx, "Warning"),
+    bufferQuantity: Number(r.minBuffer ?? 0),
+    isTriggered: Boolean(r.isTriggered),
+  }));
+}
+
 export async function saveStockNotificationApi(record: StockNotificationRecord, isEdit?: boolean): Promise<StockNotificationRecord | null> {
   const payload = {
     item_code: record.itemCode,
@@ -1140,9 +1151,29 @@ export interface DashboardOverviewData {
   };
   accessible_modules: string[];
   completion_aggregation: DashboardCompletionAggregation;
-  recent_tracking: DashboardTrackedDocument[];
-  tracking_total: number;
   stock_notifications_enabled_count: number | null;
+}
+
+export interface DashboardPendingApproval {
+  id: string;
+  rawId?: string | null;
+  module: "purchase_requisition" | "purchase_order" | "receive_note" | "bpb" | "request_material" | "transfer_stock_return";
+  docType: "PR" | "PO" | "Receive Note" | "Receive Material (BPB)" | "Request Material" | "Transfer Stock Return";
+  docNumber: string;
+  date: string;
+  party: string;
+  amountFormatted: string;
+  amountNumeric: number;
+  status: "WAITING_APPROVE_1" | "WAITING_APPROVE_2";
+  createdAtRaw: number;
+}
+
+export async function fetchDashboardPendingApprovalsApi(): Promise<DashboardPendingApproval[]> {
+  const res = await apiGet<{ status: string; rows?: DashboardPendingApproval[] }>("/api/dashboard/pending-approvals");
+  if (!res || res.status !== "success" || !Array.isArray(res.rows)) {
+    throw new Error("Failed to load pending approvals.");
+  }
+  return res.rows;
 }
 
 export async function fetchDashboardOverviewApi(): Promise<DashboardOverviewData | null> {

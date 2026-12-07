@@ -683,8 +683,6 @@ export function AppViewRenderer({
           onNavigateRequestMaterialDetail={handleNavigateRequestMaterialDetail}
           onNavigateTransferStockReturnDetail={handleNavigateTransferStockReturnDetail}
           onNavigateStockTransferDetail={handleNavigateStockTransferDetail}
-          receiveNoteRecords={receiveNoteRecords}
-          requestMaterialRecords={requestMaterialRecords}
           onReceiveNotesUpdate={setReceiveNoteRecords}
         />
       )}

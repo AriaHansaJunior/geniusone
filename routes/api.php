@@ -420,6 +420,7 @@ Route::middleware(['auth', 'active'])->prefix('dashboard')->group(function () {
     Route::get('/completion-aggregation', [DashboardAnalyticsApiController::class, 'summary']);
     Route::get('/tracking', [DashboardAnalyticsApiController::class, 'tracking']);
     Route::get('/overview', [DashboardAnalyticsApiController::class, 'overview']);
+    Route::get('/pending-approvals', [DashboardAnalyticsApiController::class, 'pendingApprovals']);
     Route::get('/exchange-rates/latest', [ExchangeRateApiController::class, 'latest']);
     Route::get('/exchange-rates', [ExchangeRateApiController::class, 'index']);
     Route::get('/stock-alerts', [StockNotificationApiController::class, 'alerts']);

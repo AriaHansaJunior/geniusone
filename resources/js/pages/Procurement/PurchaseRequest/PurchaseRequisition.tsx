@@ -81,7 +81,6 @@ function parseRowDate(dateStr?: string): Date | null {
 
 export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionProps) {
   const columns = listColumns.pr;
-  const [, setStats] = useState<[string, string, string][]>([]);
   const [rows, setRows] = useState<TableRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -97,10 +96,9 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
   useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
-    fetchList("pr")
+    fetchList("pr", { view: "table" })
       .then((res) => {
         if (isMounted) {
-          setStats(res.stats);
           setRows(
             (res.rows || []).filter(
               (r: any) =>

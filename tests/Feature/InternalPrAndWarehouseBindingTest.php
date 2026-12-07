@@ -24,6 +24,7 @@ use App\Models\Master\Partner\Supplier;
 use App\Models\Procurement\PurchaseOrder\PoType;
 use App\Models\Procurement\PurchaseOrder\PurchaseOrder;
 use App\Models\Procurement\PurchaseRequest\PurchaseRequisition;
+use App\Models\Procurement\PurchaseRequest\PurchaseRequisitionItem;
 use App\Models\System\Auth\User;
 use App\Models\Warehouse\Facility\Warehouse;
 use App\Models\Warehouse\Facility\WarehouseCoordinate;
@@ -376,6 +377,72 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $approvedPr = PurchaseRequisition::findOrFail($internalPrId);
         $this->assertTrue($approvedPr->isFullyApproved());
         $this->assertContains($approvedPr->status, ['Approved', 'Outstanding']);
+    }
+
+    public function test_pr_table_view_returns_only_compact_standard_requisition_rows(): void
+    {
+        $item = Item::create([
+            'code' => 'PR-TABLE-ITEM',
+            'name' => 'Compact Table Material',
+            'classifications_id' => $this->classification->id,
+            'facilities_id' => $this->facilityNonKb->id,
+            'units_of_measurements_id' => $this->uom->id,
+            'item_types_id' => $this->itemType->id,
+            'warehouses_id' => $this->whProduction->id,
+            'usage_type' => Item::USAGE_PRODUCTION,
+            'status' => 1,
+        ]);
+        $pr = PurchaseRequisition::create([
+            'pr_number' => 'PR-TABLE-001',
+            'pr_category' => PurchaseRequisition::CATEGORY_STANDARD,
+            'is_internal' => false,
+            'departments_id' => $this->deptProduction->id,
+            'creator' => $this->requester->id,
+            'date' => '2026-12-01',
+            'due_date' => '2026-12-15',
+            'sections_id' => $this->sectionDefault->id,
+            'status' => 'Draft',
+        ]);
+        PurchaseRequisitionItem::create([
+            'purchase_requisitions_id' => $pr->id,
+            'items_id' => $item->id,
+            'quantity' => '3.5',
+            'remark' => 'Compact row remark',
+            'due_date' => '2026-12-15',
+            'note' => 'Compact row note',
+        ]);
+        PurchaseRequisition::create([
+            'pr_number' => 'PR-TABLE-INTERNAL',
+            'pr_category' => PurchaseRequisition::CATEGORY_INTERNAL,
+            'is_internal' => true,
+            'departments_id' => $this->deptProduction->id,
+            'creator' => $this->requester->id,
+            'date' => '2026-12-01',
+            'due_date' => '2026-12-15',
+            'sections_id' => $this->sectionDefault->id,
+            'status' => 'Draft',
+        ]);
+
+        $response = $this->actingAs($this->requester, 'web')
+            ->getJson('/api/pr?view=table');
+
+        $response->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.prNumber', 'PR-TABLE-001')
+            ->assertJsonPath('rows.0.totalItem', 1)
+            ->assertJsonPath('rows.0.totalQuantity', '3.5000')
+            ->assertJsonPath('rows.0.remark', 'Compact row note')
+            ->assertJsonMissingPath('rows.0.items')
+            ->assertJsonMissingPath('rows.0.approvals');
+
+        $this->assertStringContainsString('Compact Table Material', $response->json('rows.0._search'));
+        $this->assertEqualsCanonicalizing([
+            'id', '_rawNumber', '_rawStatus', '_rawDate', '_rawDueDate', '_rawDept',
+            '_rawRemark', '_rawCreatedBy', '_rawJob', '_rawPr', 'no', 'prNumber',
+            'date', 'dueDate', 'jobNumber', 'deptRequest', 'totalItem', 'totalQuantity',
+            'remark', 'status', 'createdBy', '_search', 'is_approved', 'is_approved_1',
+            'is_approved_2', 'approval_status',
+        ], array_keys($response->json('rows.0')));
     }
 
     public function test_bpb_auto_routes_and_enforces_master_item_warehouse(): void

@@ -238,7 +238,7 @@ function buildUrl(endpoint: string, params?: Record<string, string | number | un
  */
 export async function fetchList(
   module: "pr" | "po" | "report" | "warehouse",
-  searchOrParams: string | { search?: string; perPage?: number } = ""
+  searchOrParams: string | { search?: string; perPage?: number; view?: string } = ""
 ): Promise<ListResponse> {
   const params: Record<string, string | number | undefined> = {};
   if (typeof searchOrParams === "string") {
@@ -246,6 +246,7 @@ export async function fetchList(
   } else if (searchOrParams && typeof searchOrParams === "object") {
     if (searchOrParams.search && String(searchOrParams.search).trim()) params.search = String(searchOrParams.search).trim();
     if (searchOrParams.perPage) params.per_page = searchOrParams.perPage;
+    if (searchOrParams.view) params.view = searchOrParams.view;
   }
 
   try {

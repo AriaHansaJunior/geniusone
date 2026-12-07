@@ -4,7 +4,7 @@ import { LoadingBuffer } from "../../components/ui/LoadingBuffer";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import type { StockNotificationRecord } from "./StockNotificationMaster/stock-notification-types";
-import { fetchStockNotificationsApi } from "../../data/masterApi";
+import { fetchDashboardStockAlertsApi } from "../../data/operationsAndDashboardApi";
 
 export interface StockAlertSummary {
   totalTriggered: number;
@@ -22,6 +22,7 @@ interface DashboardStockAlertProps {
 }
 
 function isRuleTriggered(item: StockNotificationRecord): boolean {
+  if (item.isTriggered !== undefined) return item.isTriggered;
   if (item.status !== "Active") return false;
   if (item.itemCode === "-" && item.itemName === "-") return false;
   return item.triggerCondition === "Stock < Buffer"
@@ -46,11 +47,14 @@ export function DashboardStockAlert({
 
   useEffect(() => {
     let isMounted = true;
-    fetchStockNotificationsApi()
+    fetchDashboardStockAlertsApi()
       .then((data) => {
         if (isMounted && Array.isArray(data)) {
           setRecords(data);
         }
+      })
+      .catch((error) => {
+        console.warn("[Dashboard Stock Alerts] Failed to load active stock rules:", error);
       })
       .finally(() => {
         if (isMounted) {

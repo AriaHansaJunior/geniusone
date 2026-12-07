@@ -101,4 +101,15 @@ class DashboardAnalyticsApiController extends Controller
             'data' => $data,
         ]);
     }
+
+    /**
+     * GET /api/dashboard/pending-approvals
+     */
+    public function pendingApprovals(Request $request): JsonResponse
+    {
+        return response()->json([
+            'status' => 'success',
+            'rows' => $this->dashboardService->getPendingApprovals(),
+        ]);
+    }
 }

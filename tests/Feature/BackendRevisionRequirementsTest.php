@@ -385,6 +385,25 @@ class BackendRevisionRequirementsTest extends TestCase
             ->assertJsonPath('data.incomplete', 1)
             ->assertJsonPath('data.completion_rate', 50);
 
+        $pendingApprovalsRes = $this->actingAs($this->requester, 'web')
+            ->getJson('/api/dashboard/pending-approvals');
+        $pendingApprovalsRes->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.docNumber', 'PR-DASH-002')
+            ->assertJsonPath('rows.0.status', 'WAITING_APPROVE_1');
+        $this->assertEqualsCanonicalizing([
+            'id',
+            'module',
+            'docType',
+            'docNumber',
+            'date',
+            'party',
+            'amountFormatted',
+            'amountNumeric',
+            'status',
+            'createdAtRaw',
+        ], array_keys($pendingApprovalsRes->json('rows.0')));
+
         // 2. Requester tracking returns ONLY requester's 2 PRs, including downstream PO relation on PR-DASH-001
         $reqTrackRes = $this->actingAs($this->requester, 'web')->getJson('/api/dashboard/tracking');
         $reqTrackRes->assertOk()->assertJsonPath('meta.total', 2);
@@ -392,6 +411,11 @@ class BackendRevisionRequirementsTest extends TestCase
         $this->assertNotNull($trackedPr);
         $this->assertEquals('Completed', $trackedPr['workflow_stage']);
         $this->assertSame('PO-DASH-GOODS', $trackedPr['downstream_documents'][0]['document_number']);
+        $this->actingAs($this->requester, 'web')
+            ->getJson('/api/dashboard/tracking?per_page=1&page=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('meta.total', 2);
 
         // 3. Cross-user tracking / unauthorized module requests must fail with 403
         $this->actingAs($this->requester, 'web')
