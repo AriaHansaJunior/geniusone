@@ -275,6 +275,7 @@ Route::middleware(['auth', 'active'])->prefix('exim')->group(function () {
     Route::prefix('master')->group(function () {
         Route::apiResource('units', UnitApiController::class)->only(['index', 'show']);
         Route::get('unit-references', [UnitApiController::class, 'unitReferences']);
+        Route::get('item-lookups', [ItemApiController::class, 'lookups']);
         Route::apiResource('items', ItemApiController::class)->only(['index', 'show']);
         Route::apiResource('brands', BrandApiController::class)->only(['index', 'show']);
         Route::apiResource('classifications', ClassificationApiController::class)->only(['index', 'show']);

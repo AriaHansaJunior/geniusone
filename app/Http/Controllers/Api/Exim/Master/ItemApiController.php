@@ -3,8 +3,19 @@
 namespace App\Http\Controllers\Api\Exim\Master;
 
 use App\Http\Controllers\Controller;
+use App\Models\Master\Customs\CustomsReport;
+use App\Models\Master\Customs\Facility;
+use App\Models\Master\Customs\HsCode;
+use App\Models\Master\Material\Brand;
+use App\Models\Master\Material\Category;
+use App\Models\Master\Material\Classification;
+use App\Models\Master\Material\Colour;
+use App\Models\Master\Material\GroupScrapItem;
 use App\Models\Master\Material\Item;
 use App\Models\Master\Material\ItemType;
+use App\Models\Master\Material\Specification;
+use App\Models\Master\Material\UnitOfMeasurement;
+use App\Models\Master\Partner\Origin;
 use App\Models\Warehouse\Facility\Warehouse;
 use App\Services\AuditLogger;
 use App\Services\Inventory\InventoryService;
@@ -59,6 +70,26 @@ class ItemApiController extends Controller
             'createdByUser',
             'updatedByUser',
         ];
+    }
+
+    public function lookups(): JsonResponse
+    {
+        return response()->json([
+            'data' => [
+                'classifications' => Classification::orderBy('name')->get(),
+                'categories' => Category::orderBy('name')->get(),
+                'facilities' => Facility::orderBy('name')->get(),
+                'hs_codes' => HsCode::orderBy('name')->get(),
+                'customs_reports' => CustomsReport::orderBy('name')->get(),
+                'item_types' => ItemType::orderBy('name')->get(),
+                'units_of_measurements' => UnitOfMeasurement::orderBy('name')->get(),
+                'brands' => Brand::orderBy('name')->get(),
+                'colours' => Colour::orderBy('name')->get(),
+                'origins' => Origin::orderBy('name')->get(),
+                'group_scrap_items' => GroupScrapItem::orderBy('name')->get(),
+                'specifications' => Specification::orderBy('name')->get(),
+            ],
+        ]);
     }
 
     private function itemValidationRules(?int $id = null): array

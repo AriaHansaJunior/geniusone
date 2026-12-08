@@ -16,6 +16,53 @@ class EximItemApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_item_lookups_endpoint_returns_required_master_options(): void
+    {
+        $user = User::query()->create([
+            'username' => 'item-lookup-test-user',
+            'name' => 'Item Lookup Test User',
+            'email' => 'item-lookup-test@example.test',
+            'password' => 'test-password',
+            'role' => User::ROLE_ADMIN,
+            'status' => 1,
+        ]);
+        $this->actingAs($user, 'web');
+
+        $account = Account::query()->create([
+            'code' => '1140',
+            'name' => 'Raw Materials',
+            'category' => 'Inventory',
+            'status' => 'active',
+        ]);
+        $reportingType = ReportingType::query()->create([
+            'name' => 'Material Movement',
+            'status' => 1,
+        ]);
+        $classification = Classification::query()->create([
+            'reporting_types_id' => $reportingType->id,
+            'accounts_id' => $account->id,
+            'code' => 'RM',
+            'name' => 'Raw Material',
+            'status' => 1,
+        ]);
+        $facility = Facility::query()->create([
+            'name' => 'Main Facility',
+            'status' => 1,
+        ]);
+        $unit = UnitOfMeasurement::query()->create([
+            'code' => 'PCS',
+            'name' => 'Pieces',
+            'status' => 1,
+            'created_by' => $user->id,
+        ]);
+
+        $this->getJson('/api/exim/master/item-lookups')
+            ->assertOk()
+            ->assertJsonPath('data.classifications.0.id', $classification->id)
+            ->assertJsonPath('data.facilities.0.id', $facility->id)
+            ->assertJsonPath('data.units_of_measurements.0.id', $unit->id);
+    }
+
     public function test_item_creation_persists_to_items_with_required_master_references(): void
     {
         $user = User::query()->create([

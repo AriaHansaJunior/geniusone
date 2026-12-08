@@ -52,6 +52,7 @@ use App\Models\Warehouse\InboundStorage\BpbReceiveMaterial;
 use App\Models\Warehouse\RequestMaterial\DestinationLocation;
 use App\Models\Warehouse\RequestMaterial\RequestMaterial;
 use App\Models\Warehouse\RequestMaterial\TypeOfRequest;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -61,7 +62,7 @@ class SystemContextApiController extends Controller
 {
     public const CONTEXT_CACHE_KEY = 'geniusone:system:context:v1';
 
-    public const LOOKUPS_CACHE_KEY = 'geniusone:master:lookups:v1';
+    public const LOOKUPS_CACHE_KEY = 'geniusone:master:lookups:v2';
 
     public static function forgetContextCache(): void
     {
@@ -228,7 +229,7 @@ class SystemContextApiController extends Controller
         }
 
         $payload = Cache::remember(self::LOOKUPS_CACHE_KEY, now()->addMinutes(5), function () use ($referenceOptions): array {
-            return [
+            $payload = [
                 'reference_options' => $referenceOptions,
                 'departments' => Department::with('warehouse:id,code,name,status')
                     ->orderBy('name')
@@ -273,6 +274,11 @@ class SystemContextApiController extends Controller
                 'customs_reports' => CustomsReport::orderBy('name')->get(['id', 'name', 'status']),
                 'additional_cost_types' => AdditionalCostType::orderBy('name')->get(['id', 'code', 'name', 'status']),
             ];
+
+            return array_map(
+                static fn ($value) => $value instanceof Arrayable ? $value->toArray() : $value,
+                $payload
+            );
         });
 
         return response()->json([

@@ -3,7 +3,7 @@ import { Button } from "../../../../components/ui/Button";
 import { Icon } from "../../../../components/ui/Icon";
 import { CustomSelect } from "../../../../components/ui/CustomSelect";
 import { LoadingBuffer } from "../../../../components/ui/LoadingBuffer";
-import { fetchMasterLookupsApi, fetchMasterStyles, fetchMasterWarehouses } from "../../../../data/masterApi";
+import { fetchItemLookupsApi, fetchMasterStyles, fetchMasterWarehouses } from "../../../../data/masterApi";
 import type { ItemProductionCategory, ItemRecord } from "./item-types";
 
 interface ItemFormProps {
@@ -199,15 +199,18 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
     message: string;
   } | null>(null);
 
-  // Fetch all master lookups & styles from DB on mount
+  // Fetch item-specific master lookups & styles from DB on mount
   useEffect(() => {
     let cancelled = false;
     setLoadingLookups(true);
 
-    Promise.all([fetchMasterLookupsApi(), fetchMasterStyles(), fetchMasterWarehouses()])
+    Promise.all([fetchItemLookupsApi(), fetchMasterStyles(), fetchMasterWarehouses()])
       .then(([data, stylesData, warehousesData]) => {
         if (cancelled) return;
-        const d = data || {};
+        if (!data) {
+          throw new Error("Unable to load item reference data. Please try again.");
+        }
+        const d = data;
         const next: ItemLookupState = {
           classifications: Array.isArray(d.classifications) ? d.classifications : [],
           categories: Array.isArray(d.categories) ? d.categories : [],

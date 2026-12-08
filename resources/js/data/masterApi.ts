@@ -101,6 +101,11 @@ export async function fetchMasterLookupsApi(category?: string): Promise<Record<s
   return res?.data ?? null;
 }
 
+export async function fetchItemLookupsApi(): Promise<Record<string, any> | null> {
+  const res = await apiGet<{ data: Record<string, any> }>("/api/exim/master/item-lookups");
+  return res?.data ?? null;
+}
+
 // =========================================================================
 // 1. PROCUREMENT MASTER API
 // =========================================================================

@@ -11,6 +11,7 @@ use App\Support\SimpleXlsxZip;
 use App\Support\SpreadsheetParser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class Phase3ApiReliabilityTest extends TestCase
@@ -27,6 +28,22 @@ class Phase3ApiReliabilityTest extends TestCase
             'role' => User::ROLE_ADMIN,
             'status' => 1,
         ]);
+    }
+
+    public function test_master_lookup_cache_stores_json_safe_arrays(): void
+    {
+        $this->actingAs($this->createAdminUser(), 'web');
+
+        $response = $this->getJson('/api/master/lookups')->assertOk();
+        $cachedLookups = Cache::get(\App\Http\Controllers\Api\Common\SystemContextApiController::LOOKUPS_CACHE_KEY);
+
+        $this->assertIsArray($cachedLookups['departments']);
+        $this->assertIsArray($cachedLookups['warehouses']);
+        $this->assertIsArray($cachedLookups['classifications']);
+        $this->assertSame(
+            $response->json('data.classifications'),
+            $this->getJson('/api/master/lookups')->assertOk()->json('data.classifications')
+        );
     }
 
     public function test_reference_master_crud_and_status_toggle_across_domain_routes(): void
