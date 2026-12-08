@@ -1475,7 +1475,9 @@ select.tx-input-cell {
 .master-empty-icon {
   margin-bottom: 8px;
   display: inline-flex;
-  color: var(--muted);
+  align-items: center;
+  justify-content: center;
+  color: var(--blue-600);
 }
 
 .master-empty-subtitle {
