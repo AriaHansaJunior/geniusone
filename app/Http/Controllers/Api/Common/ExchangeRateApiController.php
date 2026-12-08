@@ -6,11 +6,63 @@ use App\Http\Controllers\Controller;
 use App\Models\Common\ExchangeRate;
 use App\Models\Master\Finance\Currency;
 use App\Models\Master\Finance\Valuta;
+use App\Services\BankIndonesiaExchangeRateException;
+use App\Services\BankIndonesiaExchangeRateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ExchangeRateApiController extends Controller
 {
+    public function sync(Request $request, BankIndonesiaExchangeRateService $bankIndonesia): JsonResponse
+    {
+        $actorId = $this->requireActorId($request);
+
+        try {
+            $rates = $bankIndonesia->fetchLatestRates();
+        } catch (BankIndonesiaExchangeRateException $exception) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $exception->getMessage(),
+            ], 502);
+        }
+
+        $saved = DB::transaction(function () use ($rates, $actorId): int {
+            foreach ($rates as $rate) {
+                $currency = Currency::firstOrCreate(
+                    ['name' => $rate['currency_code']],
+                    ['status' => 1]
+                );
+
+                ExchangeRate::updateOrCreate(
+                    [
+                        'currencies_id' => $currency->id,
+                        'rate_date' => $rate['rate_date'],
+                        'rate_type' => 'KURS TENGAH BI',
+                    ],
+                    [
+                        'buy_rate' => $rate['buy_rate'],
+                        'sell_rate' => $rate['sell_rate'],
+                        'middle_rate' => $rate['middle_rate'],
+                        'source' => 'Bank Indonesia wsKursBI',
+                        'created_by' => $actorId,
+                    ]
+                );
+            }
+
+            return count($rates);
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Synchronized {$saved} exchange rates from Bank Indonesia.",
+            'data' => [
+                'rate_date' => $rates[0]['rate_date'],
+                'count' => $saved,
+            ],
+        ]);
+    }
+
     /**
      * Query DB-stored exchange rate history from exchange_rates table.
      */

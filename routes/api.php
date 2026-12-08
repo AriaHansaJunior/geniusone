@@ -427,6 +427,7 @@ Route::middleware(['auth', 'active'])->prefix('dashboard')->group(function () {
     Route::apiResource('stock-notifications', StockNotificationApiController::class)->only(['index', 'show']);
 
     Route::middleware(['role:superadmin,admin,procurement,accounting,warehouse'])->group(function () {
+        Route::post('/exchange-rates/sync', [ExchangeRateApiController::class, 'sync']);
         Route::post('/exchange-rates', [ExchangeRateApiController::class, 'store']);
         Route::put('/exchange-rates/{id}', [ExchangeRateApiController::class, 'update']);
         Route::delete('/exchange-rates/{id}', [ExchangeRateApiController::class, 'destroy']);

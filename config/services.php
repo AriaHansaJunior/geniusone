@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'bi_exchange_rates' => [
+        'url' => env('BI_EXCHANGE_RATES_URL', 'https://www.bi.go.id/biwebservice/wskursbi.asmx'),
+    ],
+
 ];

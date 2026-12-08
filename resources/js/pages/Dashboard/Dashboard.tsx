@@ -173,43 +173,52 @@ export function Dashboard({
     setCurrentPage(1);
   };
 
-  // Handle live rate refresh check
-  const handleCheckLiveFeed = useCallback(() => {
+  // Synchronize the latest Bank Indonesia rates and reload the filtered table.
+  const handleSyncBankIndonesiaRates = useCallback(async () => {
     setIsRefreshing(true);
     setNotification({
       type: "info",
-      message: "Checking live forex feed status from central bank servers...",
+      message: "Synchronizing exchange rates from Bank Indonesia...",
     });
 
-    const params = new URLSearchParams({
-      startDate: appliedFilters.startDate,
-      endDate: appliedFilters.endDate,
-      currency: appliedFilters.currency,
-      rateType: appliedFilters.rateType,
-    });
-    apiFetch(`/api/dashboard/exchange-rates?${params.toString()}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        if (json?.status === "success" && Array.isArray(json.data)) {
-          const mapped: ExchangeRateRecord[] = json.data.map((r: any, idx: number) =>
-            mapApiExchangeRateRecord(r, idx)
-          );
-          setRateRecords(mapped);
-          setNotification({
-            type: "success",
-            message: `Exchange rate feed synchronized from backend (${mapped.length} records).`,
-          });
-        }
-      })
-      .catch((err) => {
-        setNotification({
-          type: "warning",
-          message: err?.message || "Failed to refresh exchange rate feed from server.",
-        });
-      })
-      .finally(() => {
-        setIsRefreshing(false);
+    try {
+      const syncResponse = await apiFetch("/api/dashboard/exchange-rates/sync", { method: "POST" });
+      const syncResult = await syncResponse.json();
+      if (!syncResponse.ok || syncResult?.status !== "success") {
+        throw new Error(syncResult?.message || "Failed to synchronize exchange rates from Bank Indonesia.");
+      }
+
+      const params = new URLSearchParams({
+        startDate: appliedFilters.startDate,
+        endDate: appliedFilters.endDate,
+        currency: appliedFilters.currency,
+        rateType: appliedFilters.rateType,
       });
+      const ratesResponse = await apiFetch(`/api/dashboard/exchange-rates?${params.toString()}`, { cache: "no-store" });
+      const ratesResult = await ratesResponse.json();
+      if (!ratesResponse.ok || ratesResult?.status !== "success" || !Array.isArray(ratesResult.data)) {
+        throw new Error(ratesResult?.message || "Rates were synchronized but the dashboard table could not be refreshed.");
+      }
+
+      const mapped: ExchangeRateRecord[] = ratesResult.data.map((rate: any, idx: number) =>
+        mapApiExchangeRateRecord(rate, idx)
+      );
+      setRateRecords(mapped);
+      setCurrenciesList((previous) =>
+        Array.from(new Set([...previous, ...mapped.map((rate) => rate.currencyCode).filter(Boolean)]))
+      );
+      setNotification({
+        type: "success",
+        message: `${syncResult.message} Dashboard table refreshed.`,
+      });
+    } catch (err: any) {
+      setNotification({
+        type: "error",
+        message: err?.message || "Failed to synchronize exchange rates from Bank Indonesia.",
+      });
+    } finally {
+      setIsRefreshing(false);
+    }
   }, [appliedFilters]);
 
   const [rateRecords, setRateRecords] = useState<ExchangeRateRecord[]>([]);
@@ -460,10 +469,10 @@ export function Dashboard({
             <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
               <Button
                 className="button-live-feed"
-                onClick={handleCheckLiveFeed}
+                onClick={handleSyncBankIndonesiaRates}
                 disabled={isRefreshing}
               >
-                {isRefreshing ? "Checking Feed..." : "Check Live Feed"}
+                {isRefreshing ? "Syncing BI Rates..." : "Sync BI Rates"}
               </Button>
             </div>
           </div>
