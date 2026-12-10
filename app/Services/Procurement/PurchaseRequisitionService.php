@@ -259,4 +259,82 @@ class PurchaseRequisitionService
             throw new InvalidArgumentException("Purchase Requisition '{$pr->pr_number}' is approved/ordered/completed and locked from modifications.");
         }
     }
+
+    /**
+     * Summarize all unclosed Non-Production items unlocked by 2x-approved PR Internal documents.
+     */
+    public function approvedInternalItemSummaries(?int $onlyItemId = null): array
+    {
+        $query = PurchaseRequisition::with([
+            'department',
+            'items.item',
+            'items.orderItems',
+            'approvals',
+        ])->where(function ($q) {
+            $q->where('is_internal', true)
+                ->orWhere('pr_category', PurchaseRequisition::CATEGORY_INTERNAL);
+        });
+
+        if ($onlyItemId !== null) {
+            $query->whereHas('items', fn ($iq) => $iq->where('items_id', $onlyItemId));
+        }
+
+        $grouped = [];
+        foreach ($query->get() as $pr) {
+            if (! $pr->isFullyApproved()) {
+                continue;
+            }
+
+            foreach ($pr->items as $line) {
+                if ((bool) $line->is_closed || ! $line->items_id) {
+                    continue;
+                }
+                $itemId = (int) $line->items_id;
+                if ($onlyItemId !== null && $itemId !== $onlyItemId) {
+                    continue;
+                }
+
+                if (! isset($grouped[$itemId])) {
+                    $grouped[$itemId] = [
+                        'items_id' => $itemId,
+                        'item_code' => $line->item?->code ?? '',
+                        'item_name' => $line->item?->name ?? '',
+                        'pr_numbers' => [],
+                        'total_approved_qty' => 0.0,
+                        'latest_due_date' => null,
+                        'departments' => [],
+                        'remarks' => [],
+                    ];
+                }
+
+                if ($pr->pr_number && ! in_array($pr->pr_number, $grouped[$itemId]['pr_numbers'], true)) {
+                    $grouped[$itemId]['pr_numbers'][] = $pr->pr_number;
+                }
+
+                $grouped[$itemId]['total_approved_qty'] += (float) ($line->quantity ?? 0);
+
+                $lineDue = $line->due_date ?: $pr->due_date;
+                if ($lineDue && ($grouped[$itemId]['latest_due_date'] === null || $lineDue > $grouped[$itemId]['latest_due_date'])) {
+                    $grouped[$itemId]['latest_due_date'] = $lineDue;
+                }
+
+                $deptName = $pr->department?->name;
+                if ($deptName && ! in_array($deptName, $grouped[$itemId]['departments'], true)) {
+                    $grouped[$itemId]['departments'][] = $deptName;
+                }
+
+                $rem = trim((string) ($line->remark ?? ''));
+                if ($rem !== '' && ! in_array($rem, $grouped[$itemId]['remarks'], true)) {
+                    $grouped[$itemId]['remarks'][] = $rem;
+                }
+            }
+        }
+
+        return array_values($grouped);
+    }
+
+    public function hasApprovedInternalRequisitionForItem(int $itemId): bool
+    {
+        return count($this->approvedInternalItemSummaries($itemId)) > 0;
+    }
 }

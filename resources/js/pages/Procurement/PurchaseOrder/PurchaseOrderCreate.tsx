@@ -378,10 +378,18 @@ export function PurchaseOrderCreate({
     // 1. Fetch approved PRs from real API
     const p1 = fetchList("pr", { perPage: 100 }).then((res) => {
       if (isMounted && res.rows && res.rows.length > 0) {
-        // Collect PRs that have passed approval stages (Backend or LocalStorage)
+        // Collect Standard PRs (never PR Internal) that have passed approval stages
         const approved = res.rows.filter((r: any) => {
-          const st = safeExtractString(r._rawStatus || r.status).toLowerCase();
           const prNum = safeExtractString(r._rawNumber || r.prNumber);
+          if (
+            r.is_internal ||
+            String(r.pr_category || "").toUpperCase() === "INTERNAL" ||
+            prNum.toUpperCase().includes("/PRI-")
+          ) {
+            return false;
+          }
+
+          const st = safeExtractString(r._rawStatus || r.status).toLowerCase();
           const isBackendApproved =
             r.is_approved === true ||
             r.is_approved === 1 ||
@@ -393,7 +401,8 @@ export function PurchaseOrderCreate({
             st.includes("approved") ||
             st === "approved 1" ||
             st === "approved 2" ||
-            st === "approved";
+            st === "approved" ||
+            st === "outstanding";
 
           const rawItems =
             r.items && Array.isArray(r.items) && r.items.length > 0
@@ -411,12 +420,12 @@ export function PurchaseOrderCreate({
 
           return isPassedApproval && hasOpenItems;
         });
-        setApprovedPrs(approved.length > 0 ? approved : res.rows);
+        setApprovedPrs(approved);
 
         // Pre-fill if initialPrNumber is provided
         if (initialPrNumber) {
           const cleanTarget = safeExtractString(initialPrNumber).replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
-          const match = (approved.length > 0 ? approved : res.rows).find((p: any) => {
+          const match = approved.find((p: any) => {
             const cleanP = safeExtractString(p._rawNumber || p.prNumber).replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
             return cleanP === cleanTarget;
           });

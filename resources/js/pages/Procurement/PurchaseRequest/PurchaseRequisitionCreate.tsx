@@ -7,9 +7,20 @@ import { CustomDatePicker } from "../../../components/ui/CustomDatePicker";
 import { CustomSelect } from "../../../components/ui/CustomSelect";
 import { LoadingBuffer } from "../../../components/ui/LoadingBuffer";
 import { ItemPickerModal } from "../../Exim/Master/Item/ItemPickerModal";
-import type { ItemRecord } from "../../Exim/Master/Item/item-types";
+import { resolveItemProductionCategory, type ItemRecord } from "../../Exim/Master/Item/item-types";
 import { apiFetch } from "../../../data/api";
 import { useAuthPermission } from "../../../context/AuthPermissionContext";
+
+interface ApprovedInternalItemInfo {
+  items_id: number;
+  item_code?: string;
+  item_name?: string;
+  pr_numbers: string[];
+  total_approved_qty: number;
+  latest_due_date?: string | null;
+  departments?: string[];
+  remarks?: string[];
+}
 
 export interface PRItemRow {
   id: string;
@@ -57,9 +68,19 @@ export function PurchaseRequisitionCreate({
   const [note, setNote] = useState("");
   const [dbDepartments, setDbDepartments] = useState<string[]>([]);
   const [dbSections, setDbSections] = useState<string[]>([]);
+  const [approvedInternalMap, setApprovedInternalMap] = useState<Record<number, ApprovedInternalItemInfo>>({});
   const [loadingLookups, setLoadingLookups] = useState(true);
 
-  // Load Departments and Sections from API on mount
+  const eligiblePrItems = useMemo(() => {
+    return masterItems.filter((it) => {
+      if (resolveItemProductionCategory(it) !== "Non-Produksi") {
+        return true;
+      }
+      return Boolean(approvedInternalMap[Number(it.id)]);
+    });
+  }, [masterItems, approvedInternalMap]);
+
+  // Load Departments, Sections, and 2x-Approved PR Internal Non-Production Items on mount
   useEffect(() => {
     let isMounted = true;
     setLoadingLookups(true);
@@ -79,6 +100,20 @@ export function PurchaseRequisitionCreate({
           if (isMounted && d?.data && Array.isArray(d.data)) {
             const names = d.data.map((item: any) => item.name || item.sectionName).filter(Boolean);
             if (names.length > 0) setDbSections(names);
+          }
+        })
+        .catch(() => {}),
+      apiFetch("/api/procurement/pr-internal/approved-items")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (isMounted && d?.data && Array.isArray(d.data)) {
+            const nextMap: Record<number, ApprovedInternalItemInfo> = {};
+            d.data.forEach((entry: ApprovedInternalItemInfo) => {
+              if (entry?.items_id) {
+                nextMap[Number(entry.items_id)] = entry;
+              }
+            });
+            setApprovedInternalMap(nextMap);
           }
         })
         .catch(() => {}),
@@ -210,6 +245,7 @@ export function PurchaseRequisitionCreate({
         }
 
         const importedRows: PRItemRow[] = [];
+        const blockedNonProdNames: string[] = [];
         rawRows.forEach((row, idx) => {
           const getVal = (keys: string[]): string => {
             for (const k of keys) {
@@ -252,6 +288,14 @@ export function PurchaseRequisitionCreate({
           if (!name && matchedMaster) {
             name = matchedMaster.itemName;
           }
+          if (
+            matchedMaster &&
+            resolveItemProductionCategory(matchedMaster) === "Non-Produksi" &&
+            !approvedInternalMap[Number(matchedMaster.id)]
+          ) {
+            blockedNonProdNames.push(matchedMaster.itemName || matchedMaster.itemCode);
+            return;
+          }
           if (!unit && matchedMaster) {
             unit = matchedMaster.smallestUnitName || matchedMaster.smallestUnitCode || "PCE";
           }
@@ -277,6 +321,14 @@ export function PurchaseRequisitionCreate({
             });
           }
         });
+
+        if (blockedNonProdNames.length > 0) {
+          setNotification({
+            type: "error",
+            message: `Skipped Non-Production item(s) without 2x-approved PR Internal: ${blockedNonProdNames.join(", ")}.`,
+          });
+          if (importedRows.length === 0) return;
+        }
 
         if (importedRows.length === 0) {
           setNotification({
@@ -305,19 +357,25 @@ export function PurchaseRequisitionCreate({
 
   // Add Items from Master Item Picker
   const handleAddFromMasterPicker = (selectedMasterItems: ItemRecord[]) => {
-    const newRows: PRItemRow[] = selectedMasterItems.map((masterItem) => ({
-      id: `pr-item-${Date.now()}-${masterItem.id}`,
-      items_id: (masterItem as any).id,
-      jobNumber: "",
-      itemCode: masterItem.itemCode,
-      itemName: masterItem.itemName,
-      unit: masterItem.smallestUnitName || masterItem.smallestUnitCode || "PCE",
-      currentStock: typeof masterItem.stock === "number" ? masterItem.stock : 0,
-      quantity: 1,
-      dueDate: dueDate || today,
-      facility: (masterItem.facility === "FASILITAS" || (masterItem as any).facility_status === "FASILITAS") ? "Fasilitas" : "Non Fasilitas",
-      remark: "",
-    }));
+    const newRows: PRItemRow[] = selectedMasterItems.map((masterItem) => {
+      const approvedInfo = approvedInternalMap[Number(masterItem.id)];
+      const refRemark = approvedInfo?.pr_numbers?.length
+        ? `PR Internal Ref: ${approvedInfo.pr_numbers.join(", ")}${approvedInfo.remarks?.[0] ? ` - ${approvedInfo.remarks[0]}` : ""}`
+        : "";
+      return {
+        id: `pr-item-${Date.now()}-${masterItem.id}`,
+        items_id: (masterItem as any).id,
+        jobNumber: "",
+        itemCode: masterItem.itemCode,
+        itemName: masterItem.itemName,
+        unit: masterItem.smallestUnitName || masterItem.smallestUnitCode || "PCE",
+        currentStock: typeof masterItem.stock === "number" ? masterItem.stock : 0,
+        quantity: approvedInfo && approvedInfo.total_approved_qty > 0 ? approvedInfo.total_approved_qty : 1,
+        dueDate: approvedInfo?.latest_due_date || dueDate || today,
+        facility: (masterItem.facility === "FASILITAS" || (masterItem as any).facility_status === "FASILITAS") ? "Fasilitas" : "Non Fasilitas",
+        remark: refRemark,
+      };
+    });
     setItems((prev) => [...prev, ...newRows]);
     setIsItemPickerOpen(false);
   };
@@ -521,11 +579,11 @@ export function PurchaseRequisitionCreate({
             <div className="pr-type-selector-bar">
               <div className="pr-type-selector-bar__label">
                 <strong>Requisition Need Type</strong>
-                <span>Choose Production PR or Non-Production (PR Internal)</span>
+                <span>Standard PR (Production &amp; 2x-Approved PR Internal Items) or create a new PR Internal</span>
               </div>
               <div className="pr-type-selector-bar__options">
                 <Button type="button" variant="primary">
-                  Produksi (PR Standard)
+                  Standard PR
                 </Button>
                 <Button
                   type="button"
@@ -1018,9 +1076,8 @@ export function PurchaseRequisitionCreate({
       {/* Item Picker Modal from Master Items */}
       <ItemPickerModal
         isOpen={isItemPickerOpen}
-        items={masterItems}
+        items={eligiblePrItems}
         alreadySelectedCodes={items.map((i) => i.itemCode || "").filter(Boolean)}
-        requiredCategory="Produksi"
         showClassificationBadge={true}
         onAddItems={handleAddFromMasterPicker}
         onClose={() => setIsItemPickerOpen(false)}

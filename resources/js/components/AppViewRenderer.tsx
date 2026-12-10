@@ -1184,6 +1184,7 @@ export function AppViewRenderer({
       {viewState.type === "list" &&
         !(viewState.page in REFERENCE_MASTER_CONFIGS) &&
         viewState.page !== "pr" &&
+        viewState.page !== "pr-internal" &&
         viewState.page !== "po" &&
         viewState.page !== "report" &&
         viewState.page !== "pr-report" &&

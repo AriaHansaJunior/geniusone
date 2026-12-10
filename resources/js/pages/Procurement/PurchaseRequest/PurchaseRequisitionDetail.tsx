@@ -197,16 +197,23 @@ export function PurchaseRequisitionDetail({
       ));
 
   const rawRemark = String(row._rawRemark || row.remark || "");
+  const isInternalDoc =
+    Boolean(isInternalView) ||
+    Boolean((row as any).is_internal) ||
+    String((row as any).pr_category || "").toUpperCase() === "INTERNAL" ||
+    docNumber.toUpperCase().includes("/PRI-");
   const rawType = String(
-    (row as any).prType ||
-    (row as any).type ||
-    (row as any).purchaseType ||
-    (row as any).requisitionType ||
-    (rawRemark.toUpperCase().includes("LANGSUNG") || rawRemark.toUpperCase().includes("INTERNAL") || docNumber.includes("/INT/")
+    isInternalDoc
       ? "Internal"
-      : "Eksternal")
+      : (row as any).prType ||
+        (row as any).type ||
+        (row as any).purchaseType ||
+        (row as any).requisitionType ||
+        (rawRemark.toUpperCase().includes("LANGSUNG") || rawRemark.toUpperCase().includes("INTERNAL") || docNumber.includes("/INT/")
+          ? "Internal"
+          : "Eksternal")
   );
-  const defaultVariant: "internal" | "eksternal" = rawType.toLowerCase().includes("internal")
+  const defaultVariant: "internal" | "eksternal" = isInternalDoc || rawType.toLowerCase().includes("internal")
     ? "internal"
     : "eksternal";
 
@@ -598,8 +605,8 @@ export function PurchaseRequisitionDetail({
               <div className="detail-header-card__title-row">
                 <h2 className="detail-header-card__title">{docNumber}</h2>
                 <ApprovalStatusBadge status={approvalState.status} />
-                <Badge tone={rawType.toLowerCase().includes("internal") ? "blue" : "purple"}>
-                  {rawType.toLowerCase().includes("internal") ? "Internal" : "Eksternal"}
+                <Badge tone={isInternalDoc || rawType.toLowerCase().includes("internal") ? "blue" : "purple"}>
+                  {isInternalDoc ? "PR Internal" : rawType.toLowerCase().includes("internal") ? "Internal" : "Eksternal"}
                 </Badge>
               </div>
               <span className="detail-header-card__meta">
@@ -671,7 +678,7 @@ export function PurchaseRequisitionDetail({
                 <Icon name="file" size={16} />
               </div>
               <div className="pipeline-node__text">
-                <span>Step 1 · Purchase Requisition</span>
+                <span>{isInternalDoc ? "Step 1 · PR Internal" : "Step 1 · Purchase Requisition"}</span>
                 <strong>{docNumber}</strong>
               </div>
             </div>
@@ -681,6 +688,46 @@ export function PurchaseRequisitionDetail({
             {(() => {
               const hasActiveItems = items.some((it, idx) => !isPrItemClosed(docNumber, it, idx));
               const isAllClosed = items.length > 0 && !hasActiveItems;
+
+              if (isInternalDoc) {
+                const canConvertToStandardPr = isApproved && hasActiveItems && status !== "Closing";
+                return (
+                  <div
+                    className={`pipeline-node ${canConvertToStandardPr ? "current" : ""}`}
+                    style={{
+                      cursor: canConvertToStandardPr ? "pointer" : "not-allowed",
+                      opacity: canConvertToStandardPr ? 1 : 0.5,
+                    }}
+                    onClick={() => {
+                      if (canConvertToStandardPr && onNavigateDetail) {
+                        onNavigateDetail("pr-create" as any, docNumber);
+                      }
+                    }}
+                    title={
+                      isAllClosed
+                        ? "All items in this PR Internal are closed"
+                        : !isApproved
+                          ? "Locked: Requires 2x Approval on PR Internal before creating Standard PR"
+                          : "Ready for Standard PR creation (all POs must go through Standard PR)"
+                    }
+                  >
+                    <div className="pipeline-node__icon">
+                      <Icon name="file" size={16} />
+                    </div>
+                    <div className="pipeline-node__text">
+                      <span>Step 2 · Purchase Requisition (PR)</span>
+                      <strong>
+                        {isAllClosed
+                          ? "PR Internal Closing (All Items Closed)"
+                          : canConvertToStandardPr
+                            ? "Ready for PR Conversion"
+                            : "Pending PR Internal Approval"}
+                      </strong>
+                    </div>
+                  </div>
+                );
+              }
+
               const canConvertToPo = isApproved && hasActiveItems && status !== "Closing";
 
               return (
@@ -770,16 +817,28 @@ export function PurchaseRequisitionDetail({
             <Icon name="arrowRight" size={16} className="pipeline-arrow" />
 
             <div
-              className={`pipeline-node ${poNumbersList.length > 0 ? "active" : ""}`}
-              style={{ opacity: poNumbersList.length > 0 ? 1 : 0.5 }}
-              title={poNumbersList.length > 0 ? "Track fulfillment in Purchase Order / Warehouse" : "Inbound Warehouse Gate Receiving"}
+              className={`pipeline-node ${!isInternalDoc && poNumbersList.length > 0 ? "active" : ""}`}
+              style={{ opacity: !isInternalDoc && poNumbersList.length > 0 ? 1 : 0.5 }}
+              title={
+                isInternalDoc
+                  ? "Purchase Order is created from Standard PR after PR Internal approval"
+                  : poNumbersList.length > 0
+                    ? "Track fulfillment in Purchase Order / Warehouse"
+                    : "Inbound Warehouse Gate Receiving"
+              }
             >
               <div className="pipeline-node__icon">
                 <Icon name="box" size={16} />
               </div>
               <div className="pipeline-node__text">
-                <span>Step 3 · Receive Material</span>
-                <strong>{poNumbersList.length > 0 ? "Track in PO / Warehouse" : "Pending Fulfillment"}</strong>
+                <span>{isInternalDoc ? "Step 3 · Purchase Order" : "Step 3 · Receive Material"}</span>
+                <strong>
+                  {isInternalDoc
+                    ? "Via Standard PR Gate"
+                    : poNumbersList.length > 0
+                      ? "Track in PO / Warehouse"
+                      : "Pending Fulfillment"}
+                </strong>
               </div>
             </div>
           </div>

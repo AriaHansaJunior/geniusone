@@ -62,7 +62,7 @@ export function PickPrItemModal({
     let isMounted = true;
     setLoading(true);
 
-    apiFetch("/api/procurement/pr?per_page=100")
+    apiFetch("/api/procurement/pr?per_page=100&pr_category=STANDARD")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!isMounted) return;
@@ -73,6 +73,15 @@ export function PickPrItemModal({
           const availableItems: PrItemToPick[] = [];
 
           prs.forEach((pr: any) => {
+            const rawPrNum = String(pr.pr_number || pr.prNumber || pr._rawNumber || "");
+            if (
+              pr.is_internal ||
+              String(pr.pr_category || "").toUpperCase() === "INTERNAL" ||
+              rawPrNum.toUpperCase().includes("/PRI-")
+            ) {
+              return;
+            }
+
             // Must have approved 2x (Stage 2 Approved) and not rejected or draft
             const isApproved2 =
               pr.is_approved_2 === true ||

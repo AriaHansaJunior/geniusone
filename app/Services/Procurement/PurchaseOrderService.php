@@ -47,6 +47,10 @@ class PurchaseOrderService
     ): PurchaseOrder {
         $pr = PurchaseRequisition::with('items.item')->findOrFail($prId);
 
+        if ($pr->isInternalPr()) {
+            throw new InvalidArgumentException("Cannot create Purchase Order directly from PR Internal '{$pr->pr_number}'. All Purchase Orders must be created through a Standard PR first.");
+        }
+
         // BE-05: Strict Downstream Gating (PR must be Approved before PO generation)
         $isPrApproved = in_array($pr->status, ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Partial Closing'], true)
             || (method_exists($pr, 'isFullyApproved') && $pr->isFullyApproved());
@@ -301,6 +305,9 @@ class PurchaseOrderService
                 $prItem = PurchaseRequisitionItem::with('purchaseRequisition.approvals', 'item')->find($it['pr_has_items_id']);
                 if ($prItem && $prItem->purchaseRequisition) {
                     $linkedPr = $prItem->purchaseRequisition;
+                    if ($linkedPr->isInternalPr()) {
+                        throw new InvalidArgumentException("Cannot create Purchase Order directly from PR Internal '{$linkedPr->pr_number}'. All Purchase Orders must be created through a Standard PR first.");
+                    }
                     $isApproved = in_array($linkedPr->status, ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Partial Closing'], true)
                         || (method_exists($linkedPr, 'isFullyApproved') && $linkedPr->isFullyApproved())
                         || ($linkedPr->approvals && $linkedPr->approvals->where('approval_ke', '2')->where('status', 1)->isNotEmpty());

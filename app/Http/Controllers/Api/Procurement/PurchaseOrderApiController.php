@@ -1043,6 +1043,9 @@ class PurchaseOrderApiController extends Controller
                     ->orWhere('pr_number', $it['prNumber'])
                     ->first();
                 if ($matchedPr) {
+                    if ($matchedPr->isInternalPr()) {
+                        throw new InvalidArgumentException("Cannot create Purchase Order directly from PR Internal '{$matchedPr->pr_number}'. All Purchase Orders must be created through a Standard PR first.");
+                    }
                     $itemCode = $it['itemCode'] ?? $it['code'] ?? null;
                     $itemName = $it['itemName'] ?? $it['item_name'] ?? $it['item'] ?? null;
                     $matchedPrItem = $matchedPr->items()

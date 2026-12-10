@@ -366,10 +366,24 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             ->assertJsonPath('rows.0.pr_category', 'STANDARD')
             ->assertJsonPath('rows.0.items.0.usage_label', 'Produksi');
 
-        // 7. Approval Tier 1 & Tier 2 works on PR Internal
+        // 7. After Tier 1 approval only, Non-Production item is still NOT unlocked for Standard PR
         $this->actingAs($this->approver1, 'web')
             ->postJson("/api/procurement/pr-internal/{$internalPrId}/approve", ['tier' => 1])
             ->assertOk();
+
+        $this->actingAs($this->procurement, 'web')
+            ->getJson('/api/procurement/pr-internal/approved-items')
+            ->assertOk()
+            ->assertJsonCount(0, 'item_ids');
+
+        $this->actingAs($this->procurement, 'web')
+            ->postJson('/api/procurement/pr', [
+                'departments_id' => $this->deptOffice->id,
+                'items' => [['items_id' => $nonProdItem->id, 'quantity' => 5]],
+            ])
+            ->assertStatus(422);
+
+        // 8. After Tier 2 approval (2x approved -> Outstanding), Non-Production item unlocks for Standard PR
         $this->actingAs($this->approver2, 'web')
             ->postJson("/api/procurement/pr-internal/{$internalPrId}/approve", ['tier' => 2])
             ->assertOk();
@@ -377,6 +391,45 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $approvedPr = PurchaseRequisition::findOrFail($internalPrId);
         $this->assertTrue($approvedPr->isFullyApproved());
         $this->assertContains($approvedPr->status, ['Approved', 'Outstanding']);
+
+        $this->actingAs($this->procurement, 'web')
+            ->getJson('/api/procurement/pr-internal/approved-items')
+            ->assertOk()
+            ->assertJsonPath('item_ids.0', $nonProdItem->id)
+            ->assertJsonPath('data.0.pr_numbers.0', $internalPrNumber);
+
+        $unlockedStdPrRes = $this->actingAs($this->procurement, 'web')
+            ->postJson('/api/procurement/pr', [
+                'departments_id' => $this->deptOffice->id,
+                'items' => [['items_id' => $nonProdItem->id, 'quantity' => 10, 'remark' => 'From PR Internal']],
+            ]);
+        $unlockedStdPrRes->assertStatus(201)
+            ->assertJsonPath('data.pr_category', 'STANDARD')
+            ->assertJsonPath('data.is_internal', false)
+            ->assertJsonPath('data.items.0.items_id', $nonProdItem->id)
+            ->assertJsonPath('data.items.0.usage_type', 'NON_PRODUCTION');
+
+        // 9. PO cannot bypass Standard PR by linking directly to PR Internal -> 422
+        $internalPrItemId = (int) $approvedPr->items()->firstOrFail()->id;
+        $this->actingAs($this->procurement, 'web')
+            ->postJson('/api/procurement/po', [
+                'po_types_id' => $this->poTypeStd->id,
+                'supliers_id' => $this->supplier->id,
+                'valutas_id' => $this->idr->id,
+                'delivery_terms_id' => $this->delivTerm->id,
+                'payment_terms_id' => $this->payTerm->id,
+                'payment_methods_id' => $this->payMethod->id,
+                'due_date' => now()->addDays(7)->format('Y-m-d'),
+                'items' => [
+                    [
+                        'pr_has_items_id' => $internalPrItemId,
+                        'items_id' => $nonProdItem->id,
+                        'order' => 5,
+                        'price' => 10000,
+                    ],
+                ],
+            ])
+            ->assertStatus(422);
     }
 
     public function test_pr_table_view_returns_only_compact_standard_requisition_rows(): void

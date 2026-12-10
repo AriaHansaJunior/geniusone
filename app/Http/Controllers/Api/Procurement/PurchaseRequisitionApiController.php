@@ -43,6 +43,20 @@ class PurchaseRequisitionApiController extends Controller
     }
 
     /**
+     * List Non-Production item IDs & metadata unlocked by 2x-approved PR Internal documents.
+     */
+    public function approvedInternalItems()
+    {
+        $summaries = GeniusOneBackend::pr()->approvedInternalItemSummaries();
+
+        return response()->json([
+            'status' => 'success',
+            'item_ids' => array_values(array_map(fn ($row) => $row['items_id'], $summaries)),
+            'data' => $summaries,
+        ]);
+    }
+
+    /**
      * List Purchase Requisitions.
      */
     public function index(Request $request)
@@ -1149,9 +1163,9 @@ class PurchaseRequisitionApiController extends Controller
                 );
             }
 
-            if (! $isInternalPr && $masterUsage === Item::USAGE_NON_PRODUCTION) {
+            if (! $isInternalPr && $masterUsage === Item::USAGE_NON_PRODUCTION && ! GeniusOneBackend::pr()->hasApprovedInternalRequisitionForItem((int) $itemModel->id)) {
                 throw new InvalidArgumentException(
-                    "Item '{$itemModel->name}' at row ".($idx + 1).' is a Non-Production item and must be ordered via PR Internal.'
+                    "Item '{$itemModel->name}' at row ".($idx + 1).' is a Non-Production item that has not yet been requested and fully approved (2x approval) via PR Internal.'
                 );
             }
 

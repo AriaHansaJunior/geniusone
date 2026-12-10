@@ -304,6 +304,12 @@ export function App({ initialPage = "dashboard", initialCode = "" }: AppProps) {
           nextState = { type: "po-detail", code: slug };
           targetPath = `/procurement/transactions/purchase-order/detail/${slug}`;
           break;
+        case "pr-create" as any:
+          nextState = { type: "pr-create" };
+          targetPath = identifier
+            ? `/procurement/transactions/purchase-requisition/create?internalPr=${encodeURIComponent(identifier)}`
+            : "/procurement/transactions/purchase-requisition/create";
+          break;
         case "po-create" as any:
           nextState = { type: "po-create", prNumber: identifier };
           targetPath = `/procurement/transactions/purchase-order/create?pr=${encodeURIComponent(identifier)}`;

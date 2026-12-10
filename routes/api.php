@@ -95,6 +95,7 @@ Route::middleware(['auth', 'active'])->prefix('procurement')->group(function () 
 
     // PR Internal (Non-Production Requisitions)
     Route::get('/pr-internal', [PurchaseRequisitionApiController::class, 'internalIndex']);
+    Route::get('/pr-internal/approved-items', [PurchaseRequisitionApiController::class, 'approvedInternalItems']);
     Route::post('/pr-internal', [PurchaseRequisitionApiController::class, 'internalStore'])->middleware('permission:pr.create');
     Route::put('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
     Route::patch('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
@@ -469,6 +470,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     // PR Internal (Non-Production Requisitions)
     Route::get('/pr-internal', [PurchaseRequisitionApiController::class, 'internalIndex']);
+    Route::get('/pr-internal/approved-items', [PurchaseRequisitionApiController::class, 'approvedInternalItems']);
     Route::post('/pr-internal', [PurchaseRequisitionApiController::class, 'internalStore'])->middleware('permission:pr.create');
     Route::put('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
     Route::patch('/pr-internal/{id}', [PurchaseRequisitionApiController::class, 'update'])->middleware('permission:pr.update');
