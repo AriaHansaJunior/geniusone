@@ -194,11 +194,11 @@ export function PrInternalCreate({
                   variant="outline"
                   onClick={() => onSwitchToProduction?.()}
                 >
-                  Produksi (PR Standard)
+                  Production (PR Standard)
                 </Button>
               )}
               <Button type="button" variant="primary">
-                Non-Produksi (PR Internal)
+                Non-Production (PR Internal)
               </Button>
             </div>
           </div>
@@ -282,7 +282,7 @@ export function PrInternalCreate({
           <div className="tx-items-toolbar">
             <div className="tx-items-toolbar__left">
               <strong>Non-Production Items</strong>
-              <Badge tone="orange">Non-Produksi</Badge>
+              <Badge tone="orange">Non-Production</Badge>
             </div>
             <Button type="button" variant="primary" onClick={() => setIsItemPickerOpen(true)}>
               Pick Item

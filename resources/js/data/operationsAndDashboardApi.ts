@@ -1140,6 +1140,9 @@ export interface DashboardTrackedDocument {
   document_id: number;
   document_number: string;
   document_type: string;
+  document_type_label?: string;
+  pr_category?: string;
+  is_internal?: boolean;
   order_category?: "GOODS" | "SERVICE";
   bpb_category?: "GOODS" | "SERVICE";
   created_at: string | null;

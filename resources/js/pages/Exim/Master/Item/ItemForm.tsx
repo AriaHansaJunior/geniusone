@@ -829,17 +829,17 @@ export function ItemForm({ initialRecord, onBack, onSave }: ItemFormProps) {
 
             <div className="item-form-group">
               <label htmlFor="itemProductionCategory" className="item-form-label">
-                Item Classification (Produksi / Non-Produksi)
+                Item Classification (Production / Non-Production)
               </label>
               <CustomSelect
                 id="itemProductionCategory"
                 value={itemCategory}
                 onChange={(val) => setItemCategory(val as ItemProductionCategory | "")}
-                placeholder="Select Produksi / Non-Produksi..."
+                placeholder="Select Production / Non-Production..."
                 options={[
                   { value: "", label: "— Not Classified —" },
-                  { value: "Produksi", label: "Produksi" },
-                  { value: "Non-Produksi", label: "Non-Produksi" },
+                  { value: "Produksi", label: "Production" },
+                  { value: "Non-Produksi", label: "Non-Production" },
                 ]}
               />
             </div>

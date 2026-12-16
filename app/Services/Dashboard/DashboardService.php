@@ -251,9 +251,9 @@ class DashboardService
     }
 
     /**
-     * Return only the compact fields displayed by the dashboard approval queue.
+     * Return only the compact pending approval items the authenticated user is permitted to approve.
      */
-    public function getPendingApprovals(): array
+    public function getPendingApprovals(?User $user = null): array
     {
         $terminalStatuses = [
             'Approved',
@@ -375,6 +375,11 @@ class DashboardService
                 $timestamp = $this->toTimestamp($dateValue);
                 $rawStatus = strtolower(trim((string) $row->status));
                 $tier = in_array($rawStatus, ['waiting for approve 2', 'approved 1', 'waiting_approve_2', 'approved_1'], true) ? 2 : 1;
+
+                if ($user !== null && ! $this->canUserApproveDocument($user, $source['module'], $tier)) {
+                    continue;
+                }
+
                 $amount = $row->amount !== null ? (float) $row->amount : null;
 
                 $item = [
@@ -400,6 +405,32 @@ class DashboardService
         }
 
         return $pending->sortByDesc('createdAtRaw')->values()->all();
+    }
+
+    private function canUserApproveDocument(User $user, string $module, int $tier): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $action = $tier === 2 ? 'approve_2' : 'approve_1';
+        $prefixes = match ($module) {
+            'purchase_requisition' => ['pr', 'purchase_requisition'],
+            'purchase_order' => ['po', 'purchase_order'],
+            'receive_note' => ['rn', 'receive_note'],
+            'bpb' => ['bpb', 'rn', 'receive_note'],
+            'request_material' => ['rm', 'request_material'],
+            'transfer_stock_return' => ['return', 'rm', 'transfer_stock_return'],
+            default => [$module],
+        };
+
+        foreach ($prefixes as $prefix) {
+            if ($user->hasPermission("{$prefix}.{$action}") || $user->hasPermission("{$prefix}.*")) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function formatDashboardDate($value): string
@@ -437,7 +468,7 @@ class DashboardService
                 'PR',
                 PurchaseRequisition::query(),
                 'creator',
-                ['Approved', 'Approved 2', 'Ordered', 'Closed'],
+                ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Closed'],
                 $user,
                 $isGlobalScope
             ),
@@ -650,8 +681,13 @@ class DashboardService
             ->groupBy('pr_id');
 
         return $prs->map(function (PurchaseRequisition $pr) use ($linkedPos) {
-            $status = $pr->status;
-            $isCompleted = in_array($status, ['Approved', 'Approved 2', 'Ordered', 'Closed'], true);
+            $rawStatus = (string) ($pr->status ?? 'Draft');
+            $isApprovedStage2 = in_array($rawStatus, ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Closed'], true)
+                || $pr->isFullyApproved();
+            $displayStatus = ($rawStatus === 'Outstanding' || $isApprovedStage2 && ! in_array($rawStatus, ['Ordered', 'Closed'], true))
+                ? 'Approved'
+                : $rawStatus;
+            $isCompleted = $isApprovedStage2 || in_array($rawStatus, ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Closed'], true);
             $downstream = collect($linkedPos[$pr->id] ?? [])->map(fn ($po) => [
                 'document_type' => 'PO',
                 'document_id' => (int) $po->po_id,
@@ -663,13 +699,14 @@ class DashboardService
                 'document_id' => $pr->id,
                 'document_number' => $pr->pr_number,
                 'document_type' => 'PR',
+                'document_type_label' => $pr->isInternalPr() ? 'PR Internal' : 'PR',
                 'pr_category' => $pr->pr_category ?? ($pr->isInternalPr() ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD),
                 'is_internal' => $pr->isInternalPr(),
                 'purpose_label' => $pr->purpose_label,
                 'created_at' => $this->formatIsoDate($pr->created_at ?? $pr->date),
                 'created_at_ts' => $this->toTimestamp($pr->created_at ?? $pr->date),
-                'status' => $status,
-                'workflow_stage' => $this->resolveApprovalWorkflowStage($status),
+                'status' => $displayStatus,
+                'workflow_stage' => $this->resolveApprovalWorkflowStage($displayStatus),
                 'is_completed' => $isCompleted,
                 'downstream_documents' => $downstream,
             ];
@@ -969,7 +1006,7 @@ class DashboardService
         return match ($status) {
             'Waiting for Approve 1', 'Pending' => 'Tier 1 Approval',
             'Waiting for Approve 2', 'Approved 1' => 'Tier 2 Approval',
-            'Approved', 'Approved 2', 'Ordered' => 'Completed',
+            'Approved', 'Approved 2', 'Outstanding', 'Ordered' => 'Completed',
             'Closed' => 'Closed',
             'Rejected' => 'Rejected',
             default => $status !== '' ? $status : 'Draft',

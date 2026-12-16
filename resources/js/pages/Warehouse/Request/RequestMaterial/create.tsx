@@ -780,7 +780,7 @@ export function RequestMaterialCreate({
               variant="secondary"
               onClick={() => setIsPickerOpen(true)}
             >
-              Upload item base on Item Material
+              Upload From Master Item
             </Button>
             <Button
               type="button"
@@ -876,7 +876,7 @@ export function RequestMaterialCreate({
                           No Requisition Items Added Yet
                         </span>
                         <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-                          Click &quot;Add Item&quot; to insert a row or &quot;Upload item base on Item Material&quot; to choose from master materials.
+                          Click &quot;Add Item&quot; to insert a row or &quot;Upload From Master Item&quot; to choose from master materials.
                         </span>
                       </div>
                     </td>

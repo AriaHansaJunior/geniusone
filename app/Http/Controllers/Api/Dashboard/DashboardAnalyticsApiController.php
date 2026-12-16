@@ -107,9 +107,14 @@ class DashboardAnalyticsApiController extends Controller
      */
     public function pendingApprovals(Request $request): JsonResponse
     {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['status' => 'error', 'message' => 'Authentication required.'], 401);
+        }
+
         return response()->json([
             'status' => 'success',
-            'rows' => $this->dashboardService->getPendingApprovals(),
+            'rows' => $this->dashboardService->getPendingApprovals($user),
         ]);
     }
 }

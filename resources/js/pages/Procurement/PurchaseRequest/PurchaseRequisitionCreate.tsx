@@ -26,6 +26,7 @@ export interface PRItemRow {
   id: string;
   items_id?: number;
   jobNumber: string;
+  prInternalRef?: string;
   itemCode?: string;
   itemName: string;
   unit: string;
@@ -333,7 +334,7 @@ export function PurchaseRequisitionCreate({
         if (importedRows.length === 0) {
           setNotification({
             type: "error",
-            message: "Tidak ada baris barang yang valid terbaca dari file Excel. Pastikan menggunakan format template.",
+            message: "No valid item rows found in the Excel file. Please follow the template format.",
           });
           return;
         }
@@ -341,12 +342,12 @@ export function PurchaseRequisitionCreate({
         setItems((prev) => [...prev, ...importedRows]);
         setNotification({
           type: "success",
-          message: `Berhasil mengimpor ${importedRows.length} item dari file Excel secara otomatis!`,
+          message: `Successfully imported ${importedRows.length} items from Excel!`,
         });
       } catch (err: any) {
         setNotification({
           type: "error",
-          message: "Gagal membaca file Excel: " + (err?.message || "Format file tidak didukung"),
+          message: "Failed to read Excel file: " + (err?.message || "Unsupported file format"),
         });
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -359,13 +360,15 @@ export function PurchaseRequisitionCreate({
   const handleAddFromMasterPicker = (selectedMasterItems: ItemRecord[]) => {
     const newRows: PRItemRow[] = selectedMasterItems.map((masterItem) => {
       const approvedInfo = approvedInternalMap[Number(masterItem.id)];
-      const refRemark = approvedInfo?.pr_numbers?.length
-        ? `PR Internal Ref: ${approvedInfo.pr_numbers.join(", ")}${approvedInfo.remarks?.[0] ? ` - ${approvedInfo.remarks[0]}` : ""}`
+      const refNumbers = approvedInfo?.pr_numbers?.length ? approvedInfo.pr_numbers.join(", ") : "";
+      const refRemark = refNumbers
+        ? `PR Internal Ref: ${refNumbers}${approvedInfo.remarks?.[0] ? ` - ${approvedInfo.remarks[0]}` : ""}`
         : "";
       return {
         id: `pr-item-${Date.now()}-${masterItem.id}`,
         items_id: (masterItem as any).id,
         jobNumber: "",
+        prInternalRef: refNumbers,
         itemCode: masterItem.itemCode,
         itemName: masterItem.itemName,
         unit: masterItem.smallestUnitName || masterItem.smallestUnitCode || "PCE",
@@ -590,7 +593,7 @@ export function PurchaseRequisitionCreate({
                   variant="outline"
                   onClick={onSwitchToInternal}
                 >
-                  Non-Produksi (PR Internal)
+                  Non-Production (PR Internal)
                 </Button>
               </div>
             </div>
@@ -888,6 +891,7 @@ export function PurchaseRequisitionCreate({
                   <tr>
                     <th style={{ minWidth: "48px", width: "48px", textAlign: "center" }}>No</th>
                     <th style={{ minWidth: "170px" }}>Job Number</th>
+                    <th style={{ minWidth: "180px" }}>PR Internal Ref</th>
                     <th style={{ minWidth: "260px" }}>
                       Item Name <span className="required-mark">*</span>
                     </th>
@@ -923,6 +927,15 @@ export function PurchaseRequisitionCreate({
                             readOnly
                             title="Job Number selection is disabled"
                           />
+                        </td>
+
+                        {/* 2b. PR Internal Reference */}
+                        <td className="tx-cell-pr-internal-ref">
+                          {row.prInternalRef ? (
+                            <span className="badge badge--orange">{row.prInternalRef}</span>
+                          ) : (
+                            <span style={{ color: "var(--muted)" }}>—</span>
+                          )}
                         </td>
 
                         {/* 3. Item Name (Read-Only, sourced from Master Item) */}
@@ -1028,7 +1041,7 @@ export function PurchaseRequisitionCreate({
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={10} style={{ padding: "24px", textAlign: "center", color: "var(--muted)" }}>
+                      <td colSpan={11} style={{ padding: "24px", textAlign: "center", color: "var(--muted)" }}>
                         No items added yet. Click "Add Item" or "Upload From Master Item" above.
                       </td>
                     </tr>
@@ -1079,6 +1092,7 @@ export function PurchaseRequisitionCreate({
         items={eligiblePrItems}
         alreadySelectedCodes={items.map((i) => i.itemCode || "").filter(Boolean)}
         showClassificationBadge={true}
+        approvedInternalMap={approvedInternalMap}
         onAddItems={handleAddFromMasterPicker}
         onClose={() => setIsItemPickerOpen(false)}
       />

@@ -12,6 +12,14 @@ import {
   type ItemRecord,
 } from "./item-types";
 
+export interface ApprovedInternalPickerInfo {
+  pr_numbers: string[];
+  total_approved_qty: number;
+  latest_due_date?: string | null;
+  departments?: string[];
+  remarks?: string[];
+}
+
 interface ItemPickerModalProps {
   isOpen: boolean;
   items: ItemRecord[];
@@ -19,6 +27,7 @@ interface ItemPickerModalProps {
   alreadySelectedCodes?: string[];
   requiredCategory?: ItemProductionCategory;
   showClassificationBadge?: boolean;
+  approvedInternalMap?: Record<number, ApprovedInternalPickerInfo>;
   onAddItems: (selectedItems: ItemRecord[]) => void;
   onClose: () => void;
 }
@@ -30,6 +39,7 @@ export function ItemPickerModal({
   alreadySelectedCodes = [],
   requiredCategory,
   showClassificationBadge = true,
+  approvedInternalMap,
   onAddItems,
   onClose,
 }: ItemPickerModalProps) {
@@ -203,8 +213,8 @@ export function ItemPickerModal({
                 }}
                 options={[
                   { value: "All Types", label: "All Item Types" },
-                  { value: "Produksi", label: "Produksi" },
-                  { value: "Non-Produksi", label: "Non-Produksi" },
+                  { value: "Produksi", label: "Production" },
+                  { value: "Non-Produksi", label: "Non-Production" },
                 ]}
               />
             )}
@@ -231,7 +241,7 @@ export function ItemPickerModal({
         {/* Items Table Container */}
         {requiredCategory && !hasClassifiedItems && items.length > 0 && (
           <div className="item-picker-classification-notice">
-            Showing available master items — backend item classification (<code>Produksi</code> / <code>Non-Produksi</code>) is not yet populated by the API.
+            Showing available master items — backend item classification (<code>Production</code> / <code>Non-Production</code>) is not yet populated by the API.
           </div>
         )}
         <div className="item-picker-table-wrapper">
@@ -271,16 +281,18 @@ export function ItemPickerModal({
                 <th className="master-col-w75">Unit</th>
                 <th className="master-col-w110">Category</th>
                 <th className="master-col-w160">Classification</th>
-                {showClassificationBadge && <th className="master-col-w110">Item Type</th>}
+                {showClassificationBadge && <th className="master-col-mw140">Item Type</th>}
+                {approvedInternalMap && <th className="master-col-mw175">PR Internal Ref</th>}
+                {approvedInternalMap && <th className="master-col-w140-right">PR Int. Qty</th>}
                 <th className="master-col-w100">Brand</th>
                 <th className="master-col-w120">Fas / Non Fas</th>
-                <th className="master-col-w140-right">Stock</th>
+                <th className="master-col-w140-right">Warehouse Stock</th>
               </tr>
             </thead>
             <tbody>
               {isLoading && paginatedItems.length === 0 ? (
                 <TableLoadingRow
-                  colSpan={11}
+                  colSpan={10 + (showClassificationBadge ? 1 : 0) + (approvedInternalMap ? 2 : 0)}
                   label="Loading master items..."
                   sublabel="Fetching material catalog records..."
                   skeletonRows={4}
@@ -329,7 +341,39 @@ export function ItemPickerModal({
                                 : cat === "Non-Produksi"
                                   ? "badge--orange"
                                   : "badge--gray";
-                            return <span className={`badge ${badgeCls}`}>{cat}</span>;
+                            const label =
+                              cat === "Produksi"
+                                ? "Production"
+                                : cat === "Non-Produksi"
+                                  ? "Non-Production"
+                                  : "Unclassified";
+                            return <span className={`badge ${badgeCls}`}>{label}</span>;
+                          })()}
+                        </td>
+                      )}
+                      {approvedInternalMap && (
+                        <td>
+                          {(() => {
+                            const info = approvedInternalMap[Number(item.id)];
+                            if (info?.pr_numbers?.length) {
+                              return (
+                                <span className="badge badge--orange">
+                                  {info.pr_numbers.join(", ")}
+                                </span>
+                              );
+                            }
+                            return "—";
+                          })()}
+                        </td>
+                      )}
+                      {approvedInternalMap && (
+                        <td className="master-cell-pr-int-qty">
+                          {(() => {
+                            const info = approvedInternalMap[Number(item.id)];
+                            if (info && info.total_approved_qty > 0) {
+                              return `${Number(info.total_approved_qty).toFixed(4)} ${item.smallestUnitCode}`;
+                            }
+                            return "—";
                           })()}
                         </td>
                       )}
@@ -341,7 +385,7 @@ export function ItemPickerModal({
                             : "badge--gray"
                             }`}
                         >
-                          {item.facility}
+                          {item.facility === "FASILITAS" ? "Facility" : "Non-Facility"}
                         </span>
                       </td>
                       <td
@@ -358,7 +402,10 @@ export function ItemPickerModal({
                 })
               ) : (
                 <tr>
-                  <td colSpan={11} className="empty-table-cell">
+                  <td
+                    colSpan={10 + (showClassificationBadge ? 1 : 0) + (approvedInternalMap ? 2 : 0)}
+                    className="empty-table-cell"
+                  >
                     <div className="empty">
                       <div className="empty__icon">
                         <Icon name="search" />

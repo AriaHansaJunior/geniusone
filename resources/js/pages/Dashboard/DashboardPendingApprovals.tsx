@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { Icon } from "../../components/ui/Icon";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { SearchField } from "../../components/ui/SearchField";
@@ -21,6 +20,7 @@ import {
   approveTransferStockReturnApi,
 } from "../../data/masterApi";
 import type { ReceiveNoteRecord } from "../Exim/ReceiveNote/receive-note-types";
+import { useAuthPermission } from "../../context/AuthPermissionContext";
 
 type PendingApprovalItem = DashboardPendingApproval;
 
@@ -39,6 +39,7 @@ export function DashboardPendingApprovals({
   onNavigateTransferStockReturnDetail,
   onReceiveNotesUpdate,
 }: DashboardPendingApprovalsProps) {
+  const { can } = useAuthPermission();
   const [items, setItems] = useState<PendingApprovalItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -61,7 +62,18 @@ export function DashboardPendingApprovals({
   const loadApprovals = useCallback(async () => {
     setIsLoading(true);
     try {
-      setItems(await fetchDashboardPendingApprovalsApi());
+      const rawItems = await fetchDashboardPendingApprovalsApi();
+      const authorizedItems = rawItems.filter((it) => {
+        const requiredAction = it.status === "WAITING_APPROVE_2" ? "approve_2" : "approve_1";
+        if (can(it.module, requiredAction)) {
+          return true;
+        }
+        if (it.module === "transfer_stock_return" && can("receive_note_return", requiredAction)) {
+          return true;
+        }
+        return false;
+      });
+      setItems(authorizedItems);
     } catch (error) {
       console.error("Dashboard pending approvals could not be loaded:", error);
       setNotification({
@@ -71,7 +83,7 @@ export function DashboardPendingApprovals({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [can]);
 
   // Initial load & subscribe to approval events across tabs/pages
   useEffect(() => {
@@ -329,21 +341,6 @@ export function DashboardPendingApprovals({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: "1 1 auto" }}>
-          <div
-            style={{
-              width: "32px",
-              height: "32px",
-              borderRadius: "6px",
-              background: "#eff6ff",
-              color: "#0071e3",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-              border: "1px solid rgba(0, 113, 227, 0.2)",
-            }}
-          >
-            <Icon name="checkCircle" size={18} />
-          </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <span style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a", whiteSpace: "nowrap" }}>
@@ -402,10 +399,6 @@ export function DashboardPendingApprovals({
                 fontWeight: 600,
               }}
             >
-              <Icon
-                name={notification.type === "success" ? "checkCircle" : "alertTriangle"}
-                size={14}
-              />
               <span>{notification.message}</span>
             </div>
           )}
@@ -579,27 +572,14 @@ export function DashboardPendingApprovals({
                         color: "var(--slate-500, #64748b)",
                       }}
                     >
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
-                        <div
-                          style={{
-                            width: "36px",
-                            height: "36px",
-                            borderRadius: "50%",
-                            background: "var(--green-50, #f0fdf4)",
-                            color: "var(--green-600, #16a34a)",
-                            display: "grid",
-                            placeItems: "center",
-                          }}
-                        >
-                          <Icon name="check" size={20} />
-                        </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
                         <strong style={{ fontSize: "13px", color: "var(--ink, #0f172a)" }}>
-                          All caught up! No pending approvals found.
+                          No pending approvals available for your role.
                         </strong>
                         <span style={{ fontSize: "12px", color: "var(--slate-400)" }}>
                           {search.trim() || stageFilter !== "all" || docTypeFilter !== "all"
                             ? "Try resetting filters or search criteria."
-                            : "All documents across Procurement, EXIM, and Warehouse are fully verified."}
+                            : "Only documents awaiting an approval stage authorized for your account appear here."}
                         </span>
                       </div>
                     </td>
@@ -663,7 +643,7 @@ export function DashboardPendingApprovals({
 
                         {/* Status */}
                         <td style={{ padding: "10px 14px", textAlign: "center" }}>
-                          <ApprovalStatusBadge status={it.status} showIcon />
+                          <ApprovalStatusBadge status={it.status} />
                         </td>
 
                         {/* Action buttons */}

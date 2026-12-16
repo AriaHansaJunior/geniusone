@@ -904,8 +904,8 @@ export function PurchaseRequisitionDetail({
                               >
                                 {it.is_production === false ||
                                 String(it.usage_type || "").toUpperCase() === "NON_PRODUCTION"
-                                  ? "Non-Produksi"
-                                  : "Produksi"}
+                                  ? "Non-Production"
+                                  : "Production"}
                               </Badge>
                               {isClosed && (
                                 <Badge tone="red" style={{ fontSize: "10.5px", padding: "1px 7px" }}>

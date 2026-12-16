@@ -1068,6 +1068,16 @@ select.tx-input-cell {
   min-width: 120px;
 }
 
+.master-col-mw140 {
+  min-width: 140px;
+  white-space: nowrap;
+}
+
+.master-col-mw175 {
+  min-width: 175px;
+  white-space: nowrap;
+}
+
 .master-col-mw130 {
   min-width: 130px;
 }

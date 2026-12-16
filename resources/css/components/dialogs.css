@@ -1079,6 +1079,21 @@
   vertical-align: middle;
 }
 
+.item-picker-table .badge {
+  white-space: nowrap;
+}
+
+.master-cell-pr-int-qty {
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  color: var(--orange-700, #c2410c);
+}
+
+.tx-cell-pr-internal-ref {
+  white-space: nowrap;
+}
+
 .item-picker-table tbody tr:hover {
   background: rgba(0, 113, 227, 0.04);
 }

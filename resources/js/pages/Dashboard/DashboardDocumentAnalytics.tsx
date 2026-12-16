@@ -371,7 +371,10 @@ export function DashboardDocumentAnalytics({
                           </button>
                         </td>
                         <td>
-                          <Badge tone="blue">{doc.document_type}</Badge>
+                          <Badge tone={doc.is_internal || doc.pr_category === "INTERNAL" ? "orange" : "blue"}>
+                            {doc.document_type_label ||
+                              (doc.is_internal || doc.pr_category === "INTERNAL" ? "PR Internal" : doc.document_type)}
+                          </Badge>
                         </td>
                         <td>{doc.created_at ? doc.created_at.slice(0, 10) : "—"}</td>
                         <td>

@@ -654,7 +654,7 @@ export function ItemIndex({
                                 item.itemCategory === "Produksi" ? "badge--blue" : "badge--orange"
                               }`}
                             >
-                              {item.itemCategory}
+                              {item.itemCategory === "Produksi" ? "Production" : "Non-Production"}
                             </span>
                           ) : (
                             <span className="badge badge--gray">Unclassified</span>

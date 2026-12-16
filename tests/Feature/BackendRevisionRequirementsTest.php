@@ -385,7 +385,14 @@ class BackendRevisionRequirementsTest extends TestCase
             ->assertJsonPath('data.incomplete', 1)
             ->assertJsonPath('data.completion_rate', 50);
 
-        $pendingApprovalsRes = $this->actingAs($this->requester, 'web')
+        // Requester (without approve_1 / approve_2 permission) must receive 0 pending approval rows
+        $this->actingAs($this->requester, 'web')
+            ->getJson('/api/dashboard/pending-approvals')
+            ->assertOk()
+            ->assertJsonCount(0, 'rows');
+
+        // Authorized Stage 1 approver receives PR-DASH-002 in Pending Approvals
+        $pendingApprovalsRes = $this->actingAs($this->approver1, 'web')
             ->getJson('/api/dashboard/pending-approvals');
         $pendingApprovalsRes->assertOk()
             ->assertJsonCount(1, 'rows')
@@ -404,18 +411,46 @@ class BackendRevisionRequirementsTest extends TestCase
             'createdAtRaw',
         ], array_keys($pendingApprovalsRes->json('rows.0')));
 
-        // 2. Requester tracking returns ONLY requester's 2 PRs, including downstream PO relation on PR-DASH-001
+        // 2x-Approved PR Internal with Outstanding status must track as PR Internal / Approved / Completed
+        $prInternalDone = PurchaseRequisition::create([
+            'pr_number' => 'PRI-DASH-DONE',
+            'pr_category' => PurchaseRequisition::CATEGORY_INTERNAL,
+            'is_internal' => true,
+            'departments_id' => $this->deptA->id,
+            'sections_id' => $this->sectionA->id,
+            'creator' => $this->requester->id,
+            'date' => '2026-11-22',
+            'due_date' => '2026-11-29',
+            'status' => 'Outstanding',
+        ]);
+        PurchaseRequisitionItem::create([
+            'purchase_requisitions_id' => $prInternalDone->id,
+            'items_id' => $this->itemGoods->id,
+            'quantity' => 5,
+            'due_date' => '2026-11-29',
+        ]);
+
+        // 2. Requester tracking returns ONLY requester's 3 PRs, including downstream PO relation on PR-DASH-001
+        //    and PR Internal label + Approved status on 2x-approved Outstanding PRI-DASH-DONE
         $reqTrackRes = $this->actingAs($this->requester, 'web')->getJson('/api/dashboard/tracking');
-        $reqTrackRes->assertOk()->assertJsonPath('meta.total', 2);
+        $reqTrackRes->assertOk()->assertJsonPath('meta.total', 3);
         $trackedPr = collect($reqTrackRes->json('rows'))->firstWhere('document_number', 'PR-DASH-001');
         $this->assertNotNull($trackedPr);
         $this->assertEquals('Completed', $trackedPr['workflow_stage']);
         $this->assertSame('PO-DASH-GOODS', $trackedPr['downstream_documents'][0]['document_number']);
+
+        $trackedInternalPr = collect($reqTrackRes->json('rows'))->firstWhere('document_number', 'PRI-DASH-DONE');
+        $this->assertNotNull($trackedInternalPr);
+        $this->assertSame('PR Internal', $trackedInternalPr['document_type_label']);
+        $this->assertSame('Approved', $trackedInternalPr['status']);
+        $this->assertSame('Completed', $trackedInternalPr['workflow_stage']);
+        $this->assertTrue((bool) $trackedInternalPr['is_completed']);
+
         $this->actingAs($this->requester, 'web')
             ->getJson('/api/dashboard/tracking?per_page=1&page=1')
             ->assertOk()
             ->assertJsonCount(1, 'rows')
-            ->assertJsonPath('meta.total', 2);
+            ->assertJsonPath('meta.total', 3);
 
         // 3. Cross-user tracking / unauthorized module requests must fail with 403
         $this->actingAs($this->requester, 'web')
@@ -441,7 +476,8 @@ class BackendRevisionRequirementsTest extends TestCase
             ->getJson('/api/dashboard/summary?modules=PR')
             ->assertStatus(403);
 
-        // PPIC role can access PR metrics (3 total: 2 approved)
+        // PPIC role can access PR metrics (4 total: 3 approved including Outstanding PR Internal),
+        // and receives 0 Pending Approvals because PPIC lacks approve_1 / approve_2 permissions
         $ppicUser = User::create([
             'username' => 'rev-ppic',
             'name' => 'Revision PPIC',
@@ -453,14 +489,18 @@ class BackendRevisionRequirementsTest extends TestCase
         $this->actingAs($ppicUser, 'web')
             ->getJson('/api/dashboard/summary?modules=PR')
             ->assertOk()
-            ->assertJsonPath('data.total', 3)
-            ->assertJsonPath('data.completed', 2);
+            ->assertJsonPath('data.total', 4)
+            ->assertJsonPath('data.completed', 3);
+        $this->actingAs($ppicUser, 'web')
+            ->getJson('/api/dashboard/pending-approvals')
+            ->assertOk()
+            ->assertJsonCount(0, 'rows');
 
         // 5. Admin may inspect global tracking across users
         $this->actingAs($this->admin, 'web')
             ->getJson('/api/dashboard/tracking?scope=all')
             ->assertOk()
-            ->assertJsonPath('meta.total', 5);
+            ->assertJsonPath('meta.total', 6);
     }
 
     public function test_service_po_flow_blocks_kawasan_berikat_and_rn_and_closes_via_berita_acara(): void

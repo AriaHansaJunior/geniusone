@@ -278,7 +278,7 @@ export function PurchaseOrderCreate({
     if (rawList.length > 0 && prItems.length === 0) {
       setNotification({
         type: "error",
-        message: `PR ${prNum} berstatus Closing (seluruh barang telah di-close) dan tidak dapat diproses ke Purchase Order.`,
+        message: `PR ${prNum} is Closed (all items have been closed) and cannot be processed into a Purchase Order.`,
       });
       return;
     }
@@ -286,7 +286,7 @@ export function PurchaseOrderCreate({
     if (prItems.length === 0) {
       setNotification({
         type: "error",
-        message: `Tidak ada barang yang aktif (belum di-closing) pada PR ${prNum}.`,
+        message: `No active (open) items found on PR ${prNum}.`,
       });
       return;
     }
