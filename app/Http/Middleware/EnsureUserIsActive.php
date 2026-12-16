@@ -49,6 +49,26 @@ class EnsureUserIsActive
             ]);
         }
 
+        if ($user && $user->isDeviceLocked() && ! empty($user->bound_device_hash)) {
+            $incomingDeviceKey = (string) ($request->cookie('geniusone_device_key') ?? $request->header('X-Device-Key') ?? '');
+            if (! $user->matchesBoundDevice($incomingDeviceKey)) {
+                AuditLogger::logAuth(
+                    event: 'DEVICE_MISMATCH_BLOCKED',
+                    userId: $user->id,
+                    details: [
+                        'ip' => $request->ip(),
+                        'url' => $request->fullUrl(),
+                        'user_agent' => $request->header('User-Agent'),
+                    ]
+                );
+
+                return response()->json([
+                    'error' => 'Device Authorization Failed',
+                    'message' => 'This audit account is locked to another authorized device.',
+                ], 403);
+            }
+        }
+
         return $next($request);
     }
 }

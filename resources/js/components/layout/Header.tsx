@@ -24,11 +24,33 @@ export function Header({
   onToggleMobileSidebar,
   companyName: propCompanyName,
 }: HeaderProps) {
-  const { currentUser } = useAuthPermission();
+  const { currentUser, roles, switchAuditRole } = useAuthPermission();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [companyName, setCompanyName] = useState<string>(propCompanyName || "");
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [switchingRoleCode, setSwitchingRoleCode] = useState<string | null>(null);
+  const [roleSwitchError, setRoleSwitchError] = useState<string | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  const auditRoleOptions = currentUser?.available_audit_roles?.length
+    ? currentUser.available_audit_roles
+    : roles.map((r) => ({ code: r.code, label: r.name }));
+
+  const handleAuditRoleSwitch = async (roleCode: string) => {
+    if (!currentUser?.can_switch_audit_role || switchingRoleCode || roleCode === currentUser.role) {
+      return;
+    }
+    setRoleSwitchError(null);
+    setSwitchingRoleCode(roleCode);
+    try {
+      await switchAuditRole(roleCode);
+      setIsDropdownOpen(false);
+    } catch (err) {
+      setRoleSwitchError(err instanceof Error ? err.message : "Failed to switch role.");
+    } finally {
+      setSwitchingRoleCode(null);
+    }
+  };
 
   useEffect(() => {
     setAvatarLoadError(false);
@@ -289,6 +311,42 @@ export function Header({
               <div className="user-dropdown__divider" />
 
               <div className="user-dropdown__menu">
+                {currentUser?.can_switch_audit_role && auditRoleOptions.length > 0 && (
+                  <>
+                    <div className="user-dropdown__audit-section">
+                      <span className="user-dropdown__audit-label">
+                        {switchingRoleCode ? "Switching audit role..." : "Switch Audit Role"}
+                      </span>
+                      {roleSwitchError && (
+                        <span className="user-dropdown__audit-error">{roleSwitchError}</span>
+                      )}
+                      <div className="user-dropdown__audit-roles">
+                        {auditRoleOptions.map((roleOpt) => {
+                          const isCurrent = currentUser.role === roleOpt.code;
+                          return (
+                            <button
+                              key={roleOpt.code}
+                              type="button"
+                              disabled={Boolean(switchingRoleCode)}
+                              className={`user-dropdown__role-chip ${
+                                isCurrent ? "user-dropdown__role-chip--active" : ""
+                              }`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleAuditRoleSwitch(roleOpt.code);
+                              }}
+                              role="menuitem"
+                            >
+                              {roleOpt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="user-dropdown__divider" />
+                  </>
+                )}
+
                 <button
                   type="button"
                   className="user-dropdown__item"

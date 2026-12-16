@@ -573,9 +573,25 @@ class WarehouseReportApiController extends Controller
         $stockStatus = $request->query('stock');
         $warehouseId = $request->query('warehouseId');
 
+        $wsSub = DB::table('warehouse_stocks')
+            ->select([
+                'items_id',
+                'warehouses_id',
+                DB::raw('COUNT(*) as ws_cnt'),
+                DB::raw('COALESCE(SUM(quantity), 0) as ws_qty'),
+                DB::raw('COALESCE(SUM(allocated_quantity), 0) as ws_alloc'),
+                DB::raw('COALESCE(SUM(quantity - COALESCE(allocated_quantity, 0)), 0) as ws_avail'),
+                DB::raw('MAX(last_movement_date) as ws_last_move'),
+            ])
+            ->groupBy('items_id', 'warehouses_id');
+
         $query = DB::table('item_warehouse as iw')
             ->join('items as i', 'iw.items_id', '=', 'i.id')
             ->join('warehouses as w', 'iw.warehouses_id', '=', 'w.id')
+            ->leftJoinSub($wsSub, 'ws', function ($join) {
+                $join->on('ws.items_id', '=', 'iw.items_id')
+                    ->on('ws.warehouses_id', '=', 'iw.warehouses_id');
+            })
             ->leftJoin('categories as cat', 'i.categories_id', '=', 'cat.id')
             ->leftJoin('classifications as cls', 'i.classifications_id', '=', 'cls.id')
             ->leftJoin('facilities as fac', 'i.facilities_id', '=', 'fac.id')
@@ -592,13 +608,13 @@ class WarehouseReportApiController extends Controller
                 'w.name as warehouseName',
                 'u.code as unit_code',
                 'u.name as unit_name',
-                'iw.quantity',
-                'iw.quantity as availableQty',
-                DB::raw('0 as pendingQty'),
+                'iw.quantity as quantity',
+                DB::raw('CASE WHEN COALESCE(ws.ws_cnt, 0) > 0 AND COALESCE(ws.ws_alloc, 0) > 0 THEN (CASE WHEN (iw.quantity - ws.ws_alloc) > 0 THEN (iw.quantity - ws.ws_alloc) ELSE 0 END) ELSE iw.quantity END as availableQty'),
+                DB::raw('COALESCE(ws.ws_alloc, 0) as pendingQty'),
                 DB::raw("'—' as coordinate"),
                 DB::raw("'Warehouse' as locationType"),
                 DB::raw('NULL as lotNumber'),
-                'iw.updated_at as last_movement_date',
+                DB::raw('COALESCE(ws.ws_last_move, iw.updated_at) as last_movement_date'),
                 DB::raw('0 as minimum_stock'),
             ])
             ->whereNull('i.deleted_at')

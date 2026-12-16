@@ -10,6 +10,7 @@ use App\Models\Master\Organization\JobNumber;
 use App\Models\Master\Organization\Section;
 use App\Models\Procurement\PurchaseRequest\PurchaseRequisition;
 use App\Models\Procurement\PurchaseRequest\PurchaseRequisitionItem;
+use App\Models\System\Auth\User;
 use App\Models\System\Governance\ApprovalHistory;
 use App\Services\AttachmentStorageService;
 use App\Services\AuditLogger;
@@ -279,7 +280,9 @@ class PurchaseRequisitionApiController extends Controller
                 'createdBy' => $creatorName,
                 'lastUpdated' => $createdTime,
                 'attachment_file' => $pr->attachment_file ? AttachmentStorageService::displayFilename($pr->attachment_file) : null,
-                'attachment_url' => $pr->attachment_file ? "/api/procurement/pr/{$pr->id}/attachment" : null,
+                'attachment_url' => $pr->attachment_file
+                    ? ($pr->isInternalPr() ? "/api/procurement/pr-internal/{$pr->id}/attachment" : "/api/procurement/pr/{$pr->id}/attachment")
+                    : null,
                 'actions' => '',
                 '_search' => "{$pr->pr_number} {$pr->department?->name} {$creatorName} {$status} {$prRemark} {$poNumberStr}",
                 'is_approved' => $isApproved2,
@@ -670,7 +673,9 @@ class PurchaseRequisitionApiController extends Controller
             '_rawRemark' => $firstItem?->note ?? $firstItem?->remark ?? '',
             'note' => $firstItem?->note ?? $firstItem?->remark ?? '',
             'attachment_file' => $pr->attachment_file ? AttachmentStorageService::displayFilename($pr->attachment_file) : null,
-            'attachment_url' => $pr->attachment_file ? "/api/procurement/pr/{$pr->id}/attachment" : null,
+            'attachment_url' => $pr->attachment_file
+                ? ($pr->isInternalPr() ? "/api/procurement/pr-internal/{$pr->id}/attachment" : "/api/procurement/pr/{$pr->id}/attachment")
+                : null,
             'createdBy' => "{$creatorName} {$createdTime}",
             '_rawCreatedBy' => "{$creatorName} {$createdTime}",
             '_rawLastUpdated' => "{$creatorName} {$createdTime}",
@@ -819,6 +824,10 @@ class PurchaseRequisitionApiController extends Controller
             ], 404);
         }
 
+        if ($denied = $this->authorizePrMutation($request, $pr, 'update attachments')) {
+            return $denied;
+        }
+
         if ($request->hasFile('attachment_file') && ! $request->hasFile('attachment')) {
             $request->validate([
                 'attachment_file' => 'required|file|max:2048|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png',
@@ -841,7 +850,9 @@ class PurchaseRequisitionApiController extends Controller
             'status' => 'success',
             'message' => 'Attachment uploaded successfully.',
             'attachment_file' => AttachmentStorageService::displayFilename($storedPath),
-            'attachment_url' => "/api/procurement/pr/{$pr->id}/attachment",
+            'attachment_url' => $pr->isInternalPr()
+                ? "/api/procurement/pr-internal/{$pr->id}/attachment"
+                : "/api/procurement/pr/{$pr->id}/attachment",
         ]);
     }
 
@@ -852,8 +863,20 @@ class PurchaseRequisitionApiController extends Controller
     {
         $userId = $this->requireActorId($request);
 
+        $isInternalPr = $request->boolean('is_internal')
+            || PurchaseRequisition::isInternalCategoryValue(
+                $request->input('pr_category'),
+                $request->input('pr_type', $request->input('requisition_type'))
+            );
+
+        if ($denied = $this->authorizeStandardPrCreation($request, $isInternalPr)) {
+            return $denied;
+        }
+
         try {
-            $deptId = $this->resolveDepartmentId($request);
+            $deptId = $isInternalPr
+                ? $this->resolveInternalPrDepartmentId($request)
+                : $this->resolveDepartmentId($request);
             $secId = $this->resolveSectionId($request, $deptId);
         } catch (InvalidArgumentException $e) {
             return response()->json([
@@ -876,11 +899,6 @@ class PurchaseRequisitionApiController extends Controller
         $date = $this->safeToDatabaseDate($request->input('date'), now()->format('Y-m-d'));
         $dueDate = $this->safeToDatabaseDate($request->input('due_date'), now()->addDays(14)->format('Y-m-d'));
         $attachmentPath = $this->resolveAttachmentPath($request);
-        $isInternalPr = $request->boolean('is_internal')
-            || PurchaseRequisition::isInternalCategoryValue(
-                $request->input('pr_category'),
-                $request->input('pr_type', $request->input('requisition_type'))
-            );
         $prCategory = $isInternalPr ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD;
         $purposeLabel = $request->filled('purpose_label')
             ? trim((string) $request->input('purpose_label'))
@@ -934,15 +952,11 @@ class PurchaseRequisitionApiController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Purchase Requisition not found.'], 404);
         }
 
-        try {
-            $deptId = $request->hasAny(['departments_id', 'department', 'deptRequest'])
-                ? $this->resolveDepartmentId($request)
-                : $pr->departments_id;
-            $secId = $request->hasAny(['sections_id', 'section'])
-                ? $this->resolveSectionId($request, $deptId)
-                : $pr->sections_id;
+        if ($denied = $this->authorizePrMutation($request, $pr, 'update')) {
+            return $denied;
+        }
 
-            $dueDate = $this->safeToDatabaseDate($request->input('due_date'), $pr->due_date ?? now()->addDays(14)->format('Y-m-d'));
+        try {
             $isInternalPr = $request->has('is_internal') || $request->filled('pr_category') || $request->filled('pr_type') || $request->filled('requisition_type')
                 ? ($request->boolean('is_internal')
                     || PurchaseRequisition::isInternalCategoryValue(
@@ -950,6 +964,16 @@ class PurchaseRequisitionApiController extends Controller
                         $request->input('pr_type', $request->input('requisition_type'))
                     ))
                 : $pr->isInternalPr();
+            $deptId = $isInternalPr
+                ? ($request->user()?->departments_id ?: ($request->hasAny(['departments_id', 'department', 'deptRequest']) ? $this->resolveDepartmentId($request) : $pr->departments_id))
+                : ($request->hasAny(['departments_id', 'department', 'deptRequest'])
+                    ? $this->resolveDepartmentId($request)
+                    : $pr->departments_id);
+            $secId = $request->hasAny(['sections_id', 'section'])
+                ? $this->resolveSectionId($request, $deptId)
+                : $pr->sections_id;
+
+            $dueDate = $this->safeToDatabaseDate($request->input('due_date'), $pr->due_date ?? now()->addDays(14)->format('Y-m-d'));
             $headerData = [
                 'pr_category' => $isInternalPr ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD,
                 'is_internal' => $isInternalPr,
@@ -1004,6 +1028,10 @@ class PurchaseRequisitionApiController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Purchase Requisition not found.'], 404);
         }
 
+        if ($denied = $this->authorizePrMutation($request, $pr, 'delete')) {
+            return $denied;
+        }
+
         try {
             GeniusOneBackend::pr()->deleteRequisition($pr->id, $userId);
         } catch (InvalidArgumentException $e) {
@@ -1016,6 +1044,43 @@ class PurchaseRequisitionApiController extends Controller
             'status' => 'success',
             'message' => 'Purchase Requisition deleted successfully',
         ]);
+    }
+
+    private function authorizeStandardPrCreation(Request $request, bool $isInternalPr)
+    {
+        if ($isInternalPr) {
+            return null;
+        }
+
+        $actor = $request->user();
+        if ($actor && ! $actor->isSuperAdmin() && $actor->role !== User::ROLE_PPIC) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Only PPIC accounts are authorized to create Standard Purchase Requisitions (PR). Non-production requests must use PR Internal.',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    private function authorizePrMutation(Request $request, PurchaseRequisition $pr, string $action = 'modify')
+    {
+        if ($request->is('*/pr-internal*') && ! $pr->isInternalPr()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Cannot {$action}: only PR Internal documents are allowed on PR Internal endpoints.",
+            ], 403);
+        }
+
+        $actor = $request->user();
+        if (! $pr->isInternalPr() && $actor && ! $actor->isSuperAdmin() && $actor->role !== User::ROLE_PPIC) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Only PPIC accounts are authorized to {$action} Standard Purchase Requisitions (PR).",
+            ], 403);
+        }
+
+        return null;
     }
 
     private function resolveItemJobNumberLabel(PurchaseRequisitionItem $it): string
@@ -1062,6 +1127,29 @@ class PurchaseRequisitionApiController extends Controller
         }
 
         throw new InvalidArgumentException('Department is required and must match a valid Department master record.');
+    }
+
+    private function resolveInternalPrDepartmentId(Request $request): int
+    {
+        $userDeptId = $request->user()?->departments_id;
+        if ($userDeptId) {
+            $userDept = Department::find((int) $userDeptId);
+            if ($userDept) {
+                return (int) $userDept->id;
+            }
+        }
+
+        $deptInput = $request->input('departments_id') ?? $request->input('department') ?? $request->input('deptRequest');
+        if (! empty($deptInput)) {
+            return $this->resolveDepartmentId($request);
+        }
+
+        $fallbackDept = Department::query()->orderBy('id')->first();
+        if ($fallbackDept) {
+            return (int) $fallbackDept->id;
+        }
+
+        throw new InvalidArgumentException('Department master data is empty. Please configure at least one Department.');
     }
 
     private function resolveSectionId(Request $request, int $deptId): int

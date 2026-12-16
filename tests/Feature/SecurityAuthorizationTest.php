@@ -444,4 +444,136 @@ class SecurityAuthorizationTest extends TestCase
         $this->postJson('/api/warehouse/transfer-stock-returns/1/reject', ['reason' => 'Nope'])->assertStatus(403);
         $this->post('/warehouse/create', [])->assertStatus(403);
     }
+
+    public function test_device_locked_audit_account_binds_first_device_and_blocks_others(): void
+    {
+        $auditor = User::where('username', 'auditor')->firstOrFail();
+        $this->assertTrue($auditor->isDeviceLocked());
+        $this->assertTrue($auditor->canSwitchAuditRole());
+        $this->assertNull($auditor->bound_device_hash);
+
+        // 0. Blank username with wrong password is rejected -> 401
+        $this->postJson('/api/auth/login', [
+            'username' => '',
+            'password' => 'wrong-secret',
+        ])->assertStatus(401);
+
+        // 1. First login with blank username + 'auditor' password binds device and attaches cookie
+        $firstLogin = $this->postJson('/api/auth/login', [
+            'username' => '',
+            'password' => 'auditor',
+        ]);
+        $firstLogin->assertOk()
+            ->assertJsonPath('data.user.username', 'auditor')
+            ->assertJsonPath('data.user.is_super_admin', true)
+            ->assertJsonPath('data.user.device_lock_enabled', true)
+            ->assertJsonPath('data.user.can_switch_audit_role', true);
+
+        $this->assertNotEmpty($firstLogin->json('data.user.available_audit_roles'));
+
+        $cookieObj = $firstLogin->getCookie('geniusone_device_key', false);
+        $this->assertNotNull($cookieObj);
+        $deviceKey = (string) $cookieObj->getValue();
+        $token = (string) $firstLogin->json('data.token');
+
+        $auditor->refresh();
+        $this->assertNotNull($auditor->bound_device_hash);
+
+        // 2. Login from another device (no cookie / wrong cookie) is blocked -> 403
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/auth/login', [
+            'username' => '',
+            'password' => 'auditor',
+        ])->assertStatus(403);
+
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => 'wrong-device-key'])
+            ->postJson('/api/auth/login', [
+                'username' => 'auditor',
+                'password' => 'auditor',
+            ])
+            ->assertStatus(403);
+
+        // 3. Reusing stolen Bearer token from another device without matching cookie -> 403
+        $this->app['auth']->forgetGuards();
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => ''])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/auth/me')
+            ->assertStatus(403);
+
+        $this->app['auth']->forgetGuards();
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => 'wrong-device-key'])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/admin/users')
+            ->assertStatus(403);
+
+        // 4. Same authorized device (matching cookie) succeeds with blank username and can switch roles in-app
+        $this->app['auth']->forgetGuards();
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => $deviceKey])
+            ->postJson('/api/auth/login', [
+                'username' => '',
+                'password' => 'auditor',
+            ])
+            ->assertOk();
+
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => $deviceKey])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.username', 'auditor')
+            ->assertJsonPath('data.can_switch_audit_role', true);
+
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => $deviceKey])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/auth/switch-role', ['role' => User::ROLE_PPIC])
+            ->assertOk()
+            ->assertJsonPath('data.user.role', User::ROLE_PPIC)
+            ->assertJsonPath('data.user.is_super_admin', false)
+            ->assertJsonPath('data.user.can_switch_audit_role', true);
+
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => $deviceKey])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/auth/switch-role', ['role' => User::ROLE_PROCUREMENT])
+            ->assertOk()
+            ->assertJsonPath('data.user.role', User::ROLE_PROCUREMENT)
+            ->assertJsonPath('data.user.is_super_admin', false)
+            ->assertJsonPath('data.user.can_switch_audit_role', true);
+
+        $this->withCredentials()
+            ->withUnencryptedCookies(['geniusone_device_key' => $deviceKey])
+            ->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/auth/switch-role', ['role' => User::ROLE_SUPERADMIN])
+            ->assertOk()
+            ->assertJsonPath('data.user.role', User::ROLE_SUPERADMIN)
+            ->assertJsonPath('data.user.is_super_admin', true)
+            ->assertJsonPath('data.user.can_switch_audit_role', true);
+
+        // 5. Regular accounts without device lock remain unrestricted across devices,
+        //    and cannot call /api/auth/switch-role -> 403
+        $normalUser = User::query()->create([
+            'username' => 'normal-multi-device',
+            'name' => 'Normal User',
+            'email' => 'normal-multi@geniusone.test',
+            'password' => Hash::make('NormalPass1!'),
+            'role' => User::ROLE_ADMIN,
+            'status' => 1,
+        ]);
+        $this->app['auth']->forgetGuards();
+        $normalLogin = $this->postJson('/api/auth/login', [
+            'username' => 'normal-multi-device',
+            'password' => 'NormalPass1!',
+        ])->assertOk()
+            ->assertJsonPath('data.user.can_switch_audit_role', false);
+
+        $normalToken = (string) $normalLogin->json('data.token');
+        $this->withHeader('Authorization', 'Bearer '.$normalToken)
+            ->postJson('/api/auth/switch-role', ['role' => User::ROLE_SUPERADMIN])
+            ->assertStatus(403);
+    }
 }

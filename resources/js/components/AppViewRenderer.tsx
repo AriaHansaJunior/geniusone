@@ -1,4 +1,6 @@
 import React from "react";
+import { Button } from "./ui/Button";
+import { useAuthPermission } from "../context/AuthPermissionContext";
 import { WarehouseOperationalReport } from "../pages/Warehouse/Report/WarehouseOperationalReport";
 import {
   Dashboard,
@@ -667,6 +669,46 @@ export function AppViewRenderer({
   editingDestinationLocation,
   setEditingDestinationLocation,
 }: AppViewRendererProps) {
+  const { currentUser, isSuperAdmin, can } = useAuthPermission();
+  const roleLower = (currentUser?.role || "").toLowerCase();
+  const isPpicOrSuperAdmin = isSuperAdmin || roleLower === "ppic";
+  const isApproverRole =
+    roleLower === "approver" ||
+    roleLower === "approver_tier1" ||
+    roleLower === "approver_tier2";
+
+  // Standard PR pages & creation are restricted to PPIC (and SuperAdmin); approvers may inspect detail to approve
+  const canViewPrPage = isPpicOrSuperAdmin;
+  const canViewPrDetailPage =
+    isPpicOrSuperAdmin ||
+    isApproverRole ||
+    can("purchase_requisition", "approve_1") ||
+    can("purchase_requisition", "approve_2");
+
+  // PR Internal is open to all authenticated users regardless of role
+  const canViewPrInternalPage = Boolean(currentUser);
+
+  const renderPrAccessDenied = (pageTitle: string) => (
+    <section className="panel">
+      <div className="panel__heading">
+        <div>
+          <strong>Access Restricted — {pageTitle}</strong>
+        </div>
+        <Button onClick={() => handleNavigateList("dashboard", "/dashboard")}>
+          Back to Dashboard
+        </Button>
+      </div>
+      <div className="department-alert department-alert--warning">
+        <div className="department-alert__content">
+          <strong>Role Access Restricted</strong>
+          <p>
+            Your account role does not have permission to access {pageTitle}. Purchase Requisition pages are managed by PPIC accounts.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <>
       {/* Dashboard Landing Page */}
@@ -703,21 +745,29 @@ export function AppViewRenderer({
 
       {/* Existing Core List Page Views */}
       {viewState.type === "list" && viewState.page === "pr" && (
-        <PurchaseRequisition
-          onCreate={handleNavigatePrCreate}
-          onDetail={(row: TableRow) =>
-            handleNavigateDetail("pr", row._rawNumber || row._rawPr || row._id || "")
-          }
-        />
+        canViewPrPage ? (
+          <PurchaseRequisition
+            onCreate={handleNavigatePrCreate}
+            onDetail={(row: TableRow) =>
+              handleNavigateDetail("pr", row._rawNumber || row._rawPr || row._id || "")
+            }
+          />
+        ) : (
+          renderPrAccessDenied("Purchase Requisition")
+        )
       )}
 
       {viewState.type === "list" && viewState.page === "pr-internal" && (
-        <PrInternalIndex
-          onCreate={handleNavigatePrInternalCreate}
-          onDetail={(row: TableRow) =>
-            handleNavigatePrInternalDetail(row._rawNumber || row._rawPr || row._id || "")
-          }
-        />
+        canViewPrInternalPage ? (
+          <PrInternalIndex
+            onCreate={handleNavigatePrInternalCreate}
+            onDetail={(row: TableRow) =>
+              handleNavigatePrInternalDetail(row._rawNumber || row._rawPr || row._id || "")
+            }
+          />
+        ) : (
+          renderPrAccessDenied("PR Internal")
+        )
       )}
 
       {viewState.type === "list" && viewState.page === "po" && (
@@ -1241,20 +1291,28 @@ export function AppViewRenderer({
 
       {/* Dedicated Full Page Detail Views */}
       {viewState.type === "pr-detail" && (
-        <PurchaseRequisitionDetail
-          code={viewState.code}
-          onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
-          onNavigateDetail={handleNavigateDetail}
-        />
+        canViewPrDetailPage ? (
+          <PurchaseRequisitionDetail
+            code={viewState.code}
+            onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
+            onNavigateDetail={handleNavigateDetail}
+          />
+        ) : (
+          renderPrAccessDenied("Purchase Requisition Detail")
+        )
       )}
 
       {viewState.type === "pr-internal-detail" && (
-        <PurchaseRequisitionDetail
-          code={viewState.code}
-          isInternalView={true}
-          onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
-          onNavigateDetail={handleNavigateDetail}
-        />
+        canViewPrInternalPage ? (
+          <PurchaseRequisitionDetail
+            code={viewState.code}
+            isInternalView={true}
+            onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
+            onNavigateDetail={handleNavigateDetail}
+          />
+        ) : (
+          renderPrAccessDenied("PR Internal Detail")
+        )
       )}
 
       {viewState.type === "po-detail" && (
@@ -1458,22 +1516,30 @@ export function AppViewRenderer({
 
       {/* Dedicated Full Page Create Views */}
       {viewState.type === "pr-create" && (
-        <PurchaseRequisitionCreate
-          availableJobNumbers={jobNumberRecords.map((j) => j.jobNumber)}
-          availableItems={itemRecords}
-          onSwitchToInternal={handleNavigatePrInternalCreate}
-          onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
-          onSaveSuccess={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
-        />
+        canViewPrPage ? (
+          <PurchaseRequisitionCreate
+            availableJobNumbers={jobNumberRecords.map((j) => j.jobNumber)}
+            availableItems={itemRecords}
+            onSwitchToInternal={handleNavigatePrInternalCreate}
+            onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
+            onSaveSuccess={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
+          />
+        ) : (
+          renderPrAccessDenied("Create Purchase Requisition")
+        )
       )}
 
       {viewState.type === "pr-internal-create" && (
-        <PrInternalCreate
-          availableItems={itemRecords}
-          onSwitchToProduction={handleNavigatePrCreate}
-          onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
-          onSaveSuccess={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
-        />
+        canViewPrInternalPage ? (
+          <PrInternalCreate
+            availableItems={itemRecords}
+            onSwitchToProduction={handleNavigatePrCreate}
+            onBack={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
+            onSaveSuccess={() => handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")}
+          />
+        ) : (
+          renderPrAccessDenied("Create PR Internal")
+        )
       )}
 
       {viewState.type === "po-create" && (

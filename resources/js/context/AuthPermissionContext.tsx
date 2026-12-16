@@ -26,6 +26,7 @@ interface AuthPermissionContextValue {
   canAccessSidebarItem: (itemId: string) => boolean;
   loginUser: (token: string, user: UserAccount) => void;
   logoutUser: () => Promise<void>;
+  switchAuditRole: (roleCode: string) => Promise<void>;
   updateCurrentUser: (patch: Partial<UserAccount>) => void;
   refreshCurrentUser: () => Promise<void>;
   refreshUsers: () => void;
@@ -61,6 +62,9 @@ function normalizeAuthUser(data: any): UserAccount {
     photo: data.photo || null,
     isSuperAdmin: isSuper,
     is_super_admin: isSuper,
+    device_lock_enabled: Boolean(data?.device_lock_enabled ?? data?.deviceLockEnabled),
+    can_switch_audit_role: Boolean(data?.can_switch_audit_role ?? data?.canSwitchAuditRole),
+    available_audit_roles: Array.isArray(data?.available_audit_roles) ? data.available_audit_roles : undefined,
     permissions: Array.isArray(data.permissions) ? data.permissions : [],
     sidebar_permissions: Array.isArray(data.sidebar_permissions) ? data.sidebar_permissions : null,
   };
@@ -272,6 +276,26 @@ export function AuthPermissionProvider({ children }: { children: React.ReactNode
     });
   }, []);
 
+  const switchAuditRole = useCallback(async (roleCode: string) => {
+    const res = await apiFetch("/api/auth/switch-role", {
+      method: "POST",
+      body: JSON.stringify({ role: roleCode }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.status !== "success" || !json?.data?.user) {
+      throw new Error(json?.message || "Failed to switch audit role.");
+    }
+    const nextUser = normalizeAuthUser(json.data.user);
+    clearApiCache();
+    try {
+      sessionStorage.setItem("geniusone_user", JSON.stringify(nextUser));
+      localStorage.removeItem("geniusone_user");
+    } catch {
+      // ignore
+    }
+    setCurrentUserState(nextUser);
+  }, []);
+
   const refreshCurrentUser = useCallback(async () => {
     try {
       const res = await apiFetch("/api/auth/me", { cache: "no-store" });
@@ -357,6 +381,18 @@ export function AuthPermissionProvider({ children }: { children: React.ReactNode
   const canAccessSidebarItem = useCallback(
     (itemId: string): boolean => {
       if (!currentUser) return false;
+      const roleLower = (currentUser.role || "").toLowerCase();
+
+      // PR Internal is open to all authenticated users across every role
+      if (itemId === "pr-internal") {
+        return true;
+      }
+
+      // Standard PR is restricted strictly to PPIC (and SuperAdmin)
+      if (itemId === "pr") {
+        return isSuperAdmin || roleLower === "ppic";
+      }
+
       if (isSuperAdmin) return true;
 
       // 1. User-level / backend-resolved sidebar_permissions
@@ -391,6 +427,7 @@ export function AuthPermissionProvider({ children }: { children: React.ReactNode
         canAccessSidebarItem,
         loginUser,
         logoutUser,
+        switchAuditRole,
         updateCurrentUser,
         refreshCurrentUser,
         refreshUsers,

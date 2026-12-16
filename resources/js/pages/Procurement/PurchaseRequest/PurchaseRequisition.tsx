@@ -9,6 +9,7 @@ import { listColumns } from "../../../config/listColumns";
 import { fetchList } from "../../../data/api";
 import { isPrItemClosed } from "../../../services/approvalApi";
 import { useNotification } from "../../../context/NotificationContext";
+import { useAuthPermission } from "../../../context/AuthPermissionContext";
 import type { TableRow } from "../../../types";
 
 interface PurchaseRequisitionProps {
@@ -81,6 +82,10 @@ function parseRowDate(dateStr?: string): Date | null {
 
 export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionProps) {
   const columns = listColumns.pr;
+  const { currentUser, isSuperAdmin } = useAuthPermission();
+  const canCreateStandardPr = Boolean(
+    onCreate && (isSuperAdmin || (currentUser?.role || "").toLowerCase() === "ppic")
+  );
   const [rows, setRows] = useState<TableRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -549,7 +554,7 @@ export function PurchaseRequisition({ onDetail, onCreate }: PurchaseRequisitionP
             <Button variant="excel" onClick={handleExportXLSX}>
               Export XLSX
             </Button>
-            <Button onClick={onCreate}>Create PR</Button>
+            {canCreateStandardPr && <Button onClick={onCreate}>Create PR</Button>}
           </div>
         </div>
 

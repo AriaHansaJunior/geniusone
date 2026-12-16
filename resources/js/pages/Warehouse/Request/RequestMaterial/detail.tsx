@@ -199,7 +199,7 @@ export function RequestMaterialDetail({
             <Badge tone="purple">{record.department}</Badge>
           </div>
           <span className="detail-header-card__meta">
-            Request Date: <strong>{record.requestDate}</strong> · Department: <strong>{record.department || "—"}</strong> · Destination: <strong>{record.destinationLocation || "—"}</strong>
+            Request Date: <strong>{record.requestDate}</strong> · Department: <strong>{record.department || "—"}</strong> · Warehouse Destination: <strong>{record.warehouseDestination || "—"}</strong>
           </span>
         </div>
       </div>
@@ -273,11 +273,6 @@ export function RequestMaterialDetail({
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px dashed var(--line)", paddingBottom: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Destination Location</span>
-              <span style={{ fontSize: "12.5px", fontWeight: 600 }}>{record.destinationLocation || "—"}</span>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px dashed var(--line)", paddingBottom: "6px" }}>
               <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Created At</span>
               <span style={{ fontSize: "12px", color: "var(--ink-soft)" }}>
                 {record.createdDate} {record.createdBy ? `by ${record.createdBy}` : ""}
@@ -338,6 +333,7 @@ export function RequestMaterialDetail({
                   <th style={{ minWidth: "150px" }}>Item Code</th>
                   <th style={{ minWidth: "130px" }}>External Code</th>
                   <th style={{ minWidth: "260px" }}>Item</th>
+                  <th style={{ minWidth: "170px" }}>Origin Warehouse</th>
                   <th style={{ minWidth: "80px", textAlign: "center" }}>Unit</th>
                   <th style={{ minWidth: "110px", textAlign: "right" }}>Quantity</th>
                   <th style={{ minWidth: "200px" }}>Remark</th>
@@ -359,6 +355,9 @@ export function RequestMaterialDetail({
                       <td style={{ fontWeight: 600, color: "var(--ink)" }}>
                         {item.itemName}
                       </td>
+                      <td>
+                        {item.originWarehouseName || record.warehouseDestination || "—"}
+                      </td>
                       <td style={{ textAlign: "center" }}>
                         <span style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--blue-700)" }}>
                           {item.unit}
@@ -376,7 +375,7 @@ export function RequestMaterialDetail({
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: "center", padding: "30px 16px" }}>
+                    <td colSpan={8} style={{ textAlign: "center", padding: "30px 16px" }}>
                       <div className="empty">
                         <div className="empty__icon">
                           <Icon name="search" />

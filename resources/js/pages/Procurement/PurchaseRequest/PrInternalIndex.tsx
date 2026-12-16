@@ -85,8 +85,8 @@ function parseRowDate(dateStr?: string): Date | null {
 
 export function PrInternalIndex({ onDetail, onCreate }: PrInternalIndexProps) {
   const columns = listColumns.pr;
-  const { can, canAccessSidebarItem } = useAuthPermission();
-  const canCreatePr = canAccessSidebarItem("pr-internal") && can("purchase_requisition", "create");
+  const { currentUser } = useAuthPermission();
+  const canCreatePr = Boolean(currentUser && onCreate);
   const { notifyError } = useNotification();
 
   const [rows, setRows] = useState<TableRow[]>([]);
@@ -99,7 +99,7 @@ export function PrInternalIndex({ onDetail, onCreate }: PrInternalIndexProps) {
   useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
-    fetchList("pr")
+    fetchList("pr-internal")
       .then((res) => {
         if (!isMounted || !res) return;
         const internalRows = res.rows
@@ -254,7 +254,7 @@ export function PrInternalIndex({ onDetail, onCreate }: PrInternalIndexProps) {
         </div>
 
         <FilterPanel
-          page="pr"
+          page="pr-internal"
           filters={filterInputs}
           onFilterChange={(key, val) => handleFilterChange(key as keyof PRInternalFilters, val)}
         />
@@ -298,7 +298,7 @@ export function PrInternalIndex({ onDetail, onCreate }: PrInternalIndexProps) {
             <Button variant="excel" onClick={handleExportXLSX}>
               Export XLSX
             </Button>
-            {canCreatePr && onCreate && (
+            {canCreatePr && (
               <Button onClick={onCreate}>Create PR Internal</Button>
             )}
           </div>

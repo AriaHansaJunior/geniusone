@@ -428,14 +428,33 @@ class BackendRevisionRequirementsTest extends TestCase
             ->getJson('/api/dashboard/summary?modules=PO')
             ->assertStatus(403);
 
-        // 4. Procurement sees PR (3 total: 2 approved) + PO (2 total: 1 GOODS Approved complete, 1 SERVICE Approved pending Berita Acara -> 1 complete) => 3/5 = 60%
+        // 4. Procurement is restricted from PR and sees PO only (2 total: 1 GOODS Approved complete, 1 SERVICE Approved pending Berita Acara -> 1/2 = 50%)
         $procRes = $this->actingAs($this->procurement, 'web')->getJson('/api/dashboard/summary');
         $procRes->assertOk()
-            ->assertJsonPath('data.accessible_modules', ['PR', 'PO'])
-            ->assertJsonPath('data.total', 5)
-            ->assertJsonPath('data.completed', 3)
-            ->assertJsonPath('data.incomplete', 2)
-            ->assertJsonPath('data.completion_rate', 60);
+            ->assertJsonPath('data.accessible_modules', ['PO'])
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.completed', 1)
+            ->assertJsonPath('data.incomplete', 1)
+            ->assertJsonPath('data.completion_rate', 50);
+
+        $this->actingAs($this->procurement, 'web')
+            ->getJson('/api/dashboard/summary?modules=PR')
+            ->assertStatus(403);
+
+        // PPIC role can access PR metrics (3 total: 2 approved)
+        $ppicUser = User::create([
+            'username' => 'rev-ppic',
+            'name' => 'Revision PPIC',
+            'email' => 'rev-ppic@geniusone.test',
+            'password' => 'secret123',
+            'role' => User::ROLE_PPIC,
+            'status' => 1,
+        ]);
+        $this->actingAs($ppicUser, 'web')
+            ->getJson('/api/dashboard/summary?modules=PR')
+            ->assertOk()
+            ->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.completed', 2);
 
         // 5. Admin may inspect global tracking across users
         $this->actingAs($this->admin, 'web')

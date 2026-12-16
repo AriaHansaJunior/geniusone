@@ -89,9 +89,16 @@ class BackendRevisionsIntegrationTest extends TestCase
         $role = Role::where('name', Role::PROCUREMENT)->with('permissions')->first();
         $this->assertNotNull($role);
 
-        // Procurement has master_item.create
+        // Procurement has master_item.create and po.create, NOT pr.create (restricted to PPIC)
         $this->assertTrue($this->procurementUser->hasPermission('master_item.create'));
-        $this->assertTrue($this->procurementUser->hasPermission('pr.create'));
+        $this->assertTrue($this->procurementUser->hasPermission('po.create'));
+        $this->assertFalse($this->procurementUser->hasPermission('pr.create'));
+
+        // PPIC role has pr.create and pr.view
+        $ppicRole = Role::where('name', Role::PPIC)->with('permissions')->first();
+        $this->assertNotNull($ppicRole);
+        $this->assertTrue($ppicRole->hasPermission('pr.create'));
+        $this->assertTrue($ppicRole->hasPermission('pr.view'));
 
         // Approver 1 has approve_1 permission but not approve_2
         $this->assertTrue($this->approver1->hasPermission('pr.approve_1'));

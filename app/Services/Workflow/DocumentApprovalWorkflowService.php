@@ -858,29 +858,32 @@ class DocumentApprovalWorkflowService
      */
     protected function deductRmStockFromInventory(RequestMaterial $rm, int $userId): void
     {
-        $items = $rm->items()->with('item')->get();
-        $warehouseId = $rm->warehouses_id ?: \App\Models\Warehouse\Facility\Warehouse::query()->value('id');
-        $warehouseName = $rm->warehouse?->name ?? ($warehouseId ? "Warehouse #{$warehouseId}" : 'Selected Warehouse');
+        $items = $rm->items()->with(['item', 'originWarehouse'])->get();
+        $defaultWarehouseId = $rm->warehouses_id ?: \App\Models\Warehouse\Facility\Warehouse::query()->value('id');
 
-        $totalsByItem = [];
+        $totalsByWarehouseAndItem = [];
         foreach ($items as $rmItem) {
             $qty = (float) ($rmItem->request ?? $rmItem->request_qty ?? $rmItem->quantity ?? 0);
-            if ($qty > 0) {
-                $totalsByItem[$rmItem->items_id] = ($totalsByItem[$rmItem->items_id] ?? 0.0) + $qty;
+            $targetWhId = (int) ($rmItem->origin_warehouses_id ?: $defaultWarehouseId);
+            if ($qty > 0 && $targetWhId > 0) {
+                $totalsByWarehouseAndItem[$targetWhId][$rmItem->items_id] =
+                    ($totalsByWarehouseAndItem[$targetWhId][$rmItem->items_id] ?? 0.0) + $qty;
             }
         }
 
-        if ($warehouseId && ! empty($totalsByItem)) {
-            foreach ($totalsByItem as $itemId => $needed) {
+        foreach ($totalsByWarehouseAndItem as $whId => $itemsByQty) {
+            $whModel = \App\Models\Warehouse\Facility\Warehouse::find((int) $whId);
+            $warehouseName = $whModel?->name ?? "Warehouse #{$whId}";
+            foreach ($itemsByQty as $itemId => $needed) {
                 $wsRow = DB::table('warehouse_stocks')
                     ->where('items_id', $itemId)
-                    ->where('warehouses_id', $warehouseId)
+                    ->where('warehouses_id', $whId)
                     ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(quantity - COALESCE(allocated_quantity, 0)), 0) as available')
                     ->first();
 
                 $available = ($wsRow && (int) $wsRow->cnt > 0)
                     ? max(0.0, (float) $wsRow->available)
-                    : max(0.0, (float) (DB::table('item_warehouse')->where('items_id', $itemId)->where('warehouses_id', $warehouseId)->value('quantity') ?? 0));
+                    : max(0.0, (float) (DB::table('item_warehouse')->where('items_id', $itemId)->where('warehouses_id', $whId)->value('quantity') ?? 0));
 
                 if ($available + 1e-6 < $needed) {
                     $itemModel = Item::find($itemId);
@@ -904,6 +907,7 @@ class DocumentApprovalWorkflowService
 
             $targetItem = $rmItem->item ?? Item::find($rmItem->items_id);
             if ($targetItem) {
+                $warehouseId = (int) ($rmItem->origin_warehouses_id ?: $defaultWarehouseId);
                 $this->inventoryService->recordStockMovement(
                     item: $targetItem,
                     warehouseId: $warehouseId,
@@ -991,7 +995,7 @@ class DocumentApprovalWorkflowService
 
             $targetItem = $rmItem->item ?? Item::find($rmItem->items_id);
             if ($targetItem) {
-                $warehouseId = $rm->warehouses_id ?: Warehouse::query()->value('id');
+                $warehouseId = $rmItem->origin_warehouses_id ?: $rm->warehouses_id ?: Warehouse::query()->value('id');
                 $this->inventoryService->recordStockMovement(
                     item: $targetItem,
                     warehouseId: $warehouseId,

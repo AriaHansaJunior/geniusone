@@ -69,8 +69,6 @@ export function RequestMaterialCreate({
   const [requestDate, setRequestDate] = useState("");
   const [warehouseDestination, setWarehouseDestination] = useState("");
   const [warehousesId, setWarehousesId] = useState<number | undefined>();
-  const [destinationLocation, setDestinationLocation] = useState("");
-  const [destinationLocationId, setDestinationLocationId] = useState<number | undefined>();
   const [requestNote, setRequestNote] = useState("");
 
   const userDepartmentId = currentUser?.department_id ?? currentUser?.departments_id ?? undefined;
@@ -109,7 +107,7 @@ export function RequestMaterialCreate({
     Promise.all([
       fetchMasterLookupsApi(),
       fetchMasterItems(),
-      fetchStockItemsReportApi().catch(() => []),
+      fetchStockItemsReportApi({ per_page: 500 }).catch(() => []),
     ])
       .then(([data, itemsData, stockData]) => {
         if (cancelled) return;
@@ -134,7 +132,7 @@ export function RequestMaterialCreate({
             totals[itemId] = (totals[itemId] || 0) + avail;
             if (whId) {
               if (!perWh[whId]) perWh[whId] = {};
-              perWh[whId][itemId] = avail;
+              perWh[whId][itemId] = (perWh[whId][itemId] || 0) + avail;
             }
           });
           setWarehouseStockMap(perWh);
@@ -190,7 +188,6 @@ export function RequestMaterialCreate({
     typeOfRequest.trim() !== "" ||
     requestDate.trim() !== "" ||
     warehouseDestination.trim() !== "" ||
-    destinationLocation.trim() !== "" ||
     requestNote.trim() !== "" ||
     items.length > 0
   );
@@ -211,6 +208,8 @@ export function RequestMaterialCreate({
     try {
       const newRow: RequestMaterialItemRow = {
         id: `row-${Date.now()}`,
+        origin_warehouses_id: warehousesId,
+        originWarehouseName: warehouseDestination || "",
         itemCode: "",
         externalCode: "—",
         itemName: "",
@@ -248,6 +247,19 @@ export function RequestMaterialCreate({
     return typeof fallbackStock === "number" ? fallbackStock : 0;
   };
 
+  const resolveDefaultOriginWarehouseId = (itemId?: number, masterWhId?: number): number | undefined => {
+    if (masterWhId) {
+      const masterStock = itemId ? Number(warehouseStockMap[Number(masterWhId)]?.[itemId] ?? 0) : 0;
+      if (masterStock > 0) return Number(masterWhId);
+    }
+    if (itemId) {
+      const matchEntry = Object.entries(warehouseStockMap).find(([, itemMap]) => Number(itemMap?.[itemId] ?? 0) > 0);
+      if (matchEntry) return Number(matchEntry[0]);
+    }
+    if (masterWhId) return Number(masterWhId);
+    return warehousesId ?? (lookups.warehouses[0]?.id ? Number(lookups.warehouses[0].id) : undefined);
+  };
+
   useEffect(() => {
     if (!assignedWarehouseId || lookups.warehouses.length === 0) return;
     const targetWh = lookups.warehouses.find((w) => Number(w.id) === Number(assignedWarehouseId));
@@ -267,16 +279,23 @@ export function RequestMaterialCreate({
 
       const newRows: RequestMaterialItemRow[] = selected.map((s, idx) => {
         const numericId = s.id && /^\d+$/.test(String(s.id)) ? Number(s.id) : undefined;
+        const originWhId = resolveDefaultOriginWarehouseId(numericId, s.warehouses_id);
+        const originWhName =
+          lookups.warehouses.find((w) => Number(w.id) === Number(originWhId))?.name ||
+          s.warehouseName ||
+          "";
         return {
           id: `row-${Date.now()}-${idx}`,
           items_id: numericId,
+          origin_warehouses_id: originWhId,
+          originWarehouseName: originWhName,
           itemCode: s.itemCode || "",
           externalCode: s.kodeEksternal || "—",
           itemName: s.itemName || "",
           unit: s.smallestUnitCode || s.smallestUnitName || "PCE",
           jobNumber: "",
           size: "",
-          stockQty: resolveWarehouseItemStock(numericId, s.stock),
+          stockQty: resolveWarehouseItemStock(numericId, s.stock, originWhId),
           pendingQty: 0.0,
           requestQty: 1.0,
           remark: "",
@@ -363,24 +382,25 @@ export function RequestMaterialCreate({
       errors.warehouseDestination = "Warehouse Destination is required.";
     }
 
-    if (!destinationLocation.trim()) {
-      errors.destinationLocation = "Destination Location is required.";
-    }
-
     if (items.length === 0) {
       errors.items = "Please add at least one material item to this requisition.";
     } else {
-      const requestedTotals: Record<number, number> = {};
+      const requestedTotals: Record<string, number> = {};
       items.forEach((item, index) => {
         if (!item.itemName.trim() && !item.itemCode.trim()) {
           errors[`item_${index}_name`] = `Row ${index + 1}: Item name or code is required.`;
         }
+        const effectiveOriginWhId = item.origin_warehouses_id || warehousesId;
+        if (!effectiveOriginWhId) {
+          errors[`item_${index}_origin`] = `Row ${index + 1}: Origin Warehouse is required.`;
+        }
         if (!item.requestQty || item.requestQty <= 0 || isNaN(Number(item.requestQty))) {
           errors[`item_${index}_qty`] = `Row ${index + 1}: Request quantity must be greater than 0.`;
-        } else if (warehousesId && item.items_id) {
-          requestedTotals[item.items_id] = (requestedTotals[item.items_id] || 0) + Number(item.requestQty);
-          const available = resolveWarehouseItemStock(item.items_id, item.stockQty, warehousesId);
-          if (requestedTotals[item.items_id] > available + 1e-6) {
+        } else if (effectiveOriginWhId && item.items_id) {
+          const totalKey = `${effectiveOriginWhId}_${item.items_id}`;
+          requestedTotals[totalKey] = (requestedTotals[totalKey] || 0) + Number(item.requestQty);
+          const available = resolveWarehouseItemStock(item.items_id, item.stockQty, effectiveOriginWhId);
+          if (requestedTotals[totalKey] > available + 1e-6) {
             errors[`item_${index}_qty`] = `Exceeds available warehouse stock (${available.toFixed(2)}).`;
           }
         }
@@ -422,7 +442,7 @@ export function RequestMaterialCreate({
         no: 1,
         requestCode,
         requestDate,
-        destinationLocation,
+        destinationLocation: "",
         department,
         typeOfRequest,
         jobNumber: "",
@@ -438,7 +458,6 @@ export function RequestMaterialCreate({
         type_of_request_id: typeOfRequestId,
         departments_id: departmentsId,
         warehouses_id: warehousesId,
-        destination_location_id: destinationLocationId,
         approved1At: "—",
         approved2At: "—",
         revisionCount: 0,
@@ -692,7 +711,13 @@ export function RequestMaterialCreate({
                 setItems((prev) =>
                   prev.map((row) => ({
                     ...row,
-                    stockQty: resolveWarehouseItemStock(row.items_id, row.stockQty, nextWhId),
+                    origin_warehouses_id: row.origin_warehouses_id || nextWhId,
+                    originWarehouseName: row.originWarehouseName || (chosen ? chosen.name : val),
+                    stockQty: resolveWarehouseItemStock(
+                      row.items_id,
+                      row.stockQty,
+                      row.origin_warehouses_id || nextWhId
+                    ),
                   }))
                 );
                 clearFieldError("warehouseDestination");
@@ -721,60 +746,6 @@ export function RequestMaterialCreate({
               >
                 <Icon name="alertTriangle" size={12} />
                 {formErrors.warehouseDestination}
-              </span>
-            )}
-          </div>
-
-          {/* Destination Location */}
-          <div className="master-form-group">
-            <label className="master-form-label">
-              Destination Location <span className="required-asterisk">*</span>
-            </label>
-            <CustomSelect
-              searchable
-              required
-              invalid={Boolean(formErrors.destinationLocation)}
-              value={destinationLocationId ? String(destinationLocationId) : destinationLocation}
-              onChange={(val) => {
-                const chosen = lookups.destinationLocations.find((d) => String(d.id) === val);
-                if (chosen) {
-                  setDestinationLocationId(Number(chosen.id));
-                  setDestinationLocation(chosen.name);
-                } else {
-                  setDestinationLocationId(undefined);
-                  setDestinationLocation(val);
-                }
-                clearFieldError("destinationLocation");
-              }}
-              placeholder={loadingLookups ? "Loading locations..." : "-- Select Destination Location --"}
-              disabled={loadingLookups}
-              options={[
-                { value: "", label: "-- Select Destination Location --" },
-                ...(lookups.destinationLocations.length > 0
-                  ? lookups.destinationLocations.map((d) => ({
-                    value: String(d.id),
-                    label: d.name,
-                  }))
-                  : (availableDestinations && availableDestinations.length > 0
-                    ? availableDestinations
-                    : requestMaterialDestinationsList.filter((d) => d !== "All Destinations")
-                  ).map((d) => ({ value: d, label: d }))),
-              ]}
-            />
-            {formErrors.destinationLocation && (
-              <span
-                style={{
-                  color: "#dc2626",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  marginTop: "4px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-              >
-                <Icon name="alertTriangle" size={12} />
-                {formErrors.destinationLocation}
               </span>
             )}
           </div>
@@ -853,6 +824,9 @@ export function RequestMaterialCreate({
                   <th style={{ minWidth: "220px" }} rowSpan={2}>
                     Item <span className="required-asterisk">*</span>
                   </th>
+                  <th style={{ minWidth: "200px" }} rowSpan={2}>
+                    Origin Warehouse <span className="required-asterisk">*</span>
+                  </th>
                   <th
                     style={{
                       textAlign: "center",
@@ -882,7 +856,7 @@ export function RequestMaterialCreate({
                 {items.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       style={{
                         textAlign: "center",
                         padding: "36px 16px",
@@ -910,6 +884,7 @@ export function RequestMaterialCreate({
                 ) : (
                   items.map((row, index) => {
                     const rowNameError = formErrors[`item_${index}_name`];
+                    const rowOriginError = formErrors[`item_${index}_origin`];
                     const rowQtyError = formErrors[`item_${index}_qty`];
 
                     return (
@@ -943,12 +918,22 @@ export function RequestMaterialCreate({
                                 onChange={(val) => {
                                   const picked = masterItems.find((m) => String(m.id) === val);
                                   if (picked) {
+                                    const nextOriginId =
+                                      resolveDefaultOriginWarehouseId(Number(picked.id), picked.warehouses_id) ??
+                                      row.origin_warehouses_id;
+                                    const nextOriginName =
+                                      lookups.warehouses.find((w) => Number(w.id) === Number(nextOriginId))?.name ||
+                                      picked.warehouseName ||
+                                      row.originWarehouseName ||
+                                      "";
                                     setItems((prev) =>
                                       prev.map((r) =>
                                         r.id === row.id
                                           ? {
                                             ...r,
                                             items_id: Number(picked.id),
+                                            origin_warehouses_id: nextOriginId,
+                                            originWarehouseName: nextOriginName,
                                             itemCode: picked.itemCode || "",
                                             externalCode: picked.kodeEksternal || "—",
                                             itemName: picked.itemName || "",
@@ -956,13 +941,15 @@ export function RequestMaterialCreate({
                                             size: "",
                                             stockQty: resolveWarehouseItemStock(
                                               Number(picked.id),
-                                              picked.stock
+                                              picked.stock,
+                                              nextOriginId
                                             ),
                                           }
                                           : r
                                       )
                                     );
                                     clearFieldError(`item_${index}_name`);
+                                    clearFieldError(`item_${index}_origin`);
                                   }
                                 }}
                                 placeholder="-- Select Master Item --"
@@ -1016,6 +1003,54 @@ export function RequestMaterialCreate({
                               </div>
                             )}
                           </div>
+                        </td>
+
+                        {/* Origin Warehouse (Left of Stock) */}
+                        <td>
+                          <CustomSelect
+                            className="tx-custom-select-cell"
+                            searchable
+                            required
+                            invalid={Boolean(rowOriginError)}
+                            value={row.origin_warehouses_id ? String(row.origin_warehouses_id) : ""}
+                            onChange={(val) => {
+                              const chosenWh = lookups.warehouses.find((w) => String(w.id) === val);
+                              const nextOriginId = chosenWh ? Number(chosenWh.id) : undefined;
+                              const nextOriginName = chosenWh ? chosenWh.name : "";
+                              setItems((prev) =>
+                                prev.map((r) =>
+                                  r.id === row.id
+                                    ? {
+                                      ...r,
+                                      origin_warehouses_id: nextOriginId,
+                                      originWarehouseName: nextOriginName,
+                                      stockQty: resolveWarehouseItemStock(
+                                        r.items_id,
+                                        r.stockQty,
+                                        nextOriginId
+                                      ),
+                                    }
+                                    : r
+                                )
+                              );
+                              clearFieldError(`item_${index}_origin`);
+                              clearFieldError(`item_${index}_qty`);
+                            }}
+                            placeholder={loadingLookups ? "Loading warehouses..." : "-- Select Origin Warehouse --"}
+                            disabled={loadingLookups}
+                            options={[
+                              { value: "", label: "-- Select Origin Warehouse --" },
+                              ...lookups.warehouses.map((w) => ({
+                                value: String(w.id),
+                                label: w.code ? `${w.code} - ${w.name}` : w.name,
+                              })),
+                            ]}
+                          />
+                          {rowOriginError && (
+                            <span className="master-form-error">
+                              {rowOriginError}
+                            </span>
+                          )}
                         </td>
 
                         {/* Stock Qty (Read-Only) */}
@@ -1171,7 +1206,6 @@ export function RequestMaterialCreate({
         isOpen={isPickerOpen}
         onClose={() => setIsPickerOpen(false)}
         onSelectItems={handleSelectItemsFromCatalog}
-        warehouseStockByItem={warehousesId ? (warehouseStockMap[warehousesId] || {}) : undefined}
       />
 
       {/* Confirmation Dialog for Leaving with Unsaved Changes */}

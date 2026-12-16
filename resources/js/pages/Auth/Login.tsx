@@ -229,8 +229,8 @@ export function Login({ onNavigateHome, onLoginSuccess, onOpenParticleStudio }: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password.trim()) {
-      setStatusMessage("Please enter your username and password.");
+    if (!password.trim()) {
+      setStatusMessage("Please enter your password.");
       return;
     }
     setIsLoading(true);
@@ -410,7 +410,7 @@ export function Login({ onNavigateHome, onLoginSuccess, onOpenParticleStudio }: 
             <form onSubmit={handleSubmit} className="login-form">
               <div className="form-group">
                 <label htmlFor="login-username">
-                  Username or Email <span className="required-mark">*</span>
+                  Username or Email
                 </label>
                 <div className="input-with-icon">
                   <Icon name="user" size={16} className="input-icon" />
@@ -425,7 +425,6 @@ export function Login({ onNavigateHome, onLoginSuccess, onOpenParticleStudio }: 
                       if (statusMessage) setStatusMessage(null);
                     }}
                     autoComplete="username"
-                    required
                   />
                 </div>
               </div>

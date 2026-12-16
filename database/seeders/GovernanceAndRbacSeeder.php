@@ -47,8 +47,44 @@ class GovernanceAndRbacSeeder extends Seeder
             [
                 'name' => Role::PROCUREMENT,
                 'label' => 'Procurement Officer',
-                'description' => 'Purchasing staff responsible for PR handling, PO creation, and Master Item management',
-                'sidebar_permissions' => ['*'],
+                'description' => 'Purchasing staff responsible for PO creation, supplier relations, PR Internal, and Master Item management',
+                'sidebar_permissions' => [
+                    'dashboard',
+                    'stock-notification-master',
+                    'supplier',
+                    'payment-term',
+                    'purchase-category',
+                    'delivery-terms',
+                    'additional-costs',
+                    'pph',
+                    'pph-type',
+                    'rafaksi-type',
+                    'job-number',
+                    'item',
+                    'pr-internal',
+                    'po',
+                    'report',
+                    'pr-report',
+                    'po-report',
+                ],
+                'is_system' => true,
+            ],
+            [
+                'name' => Role::PPIC,
+                'label' => 'PPIC Officer',
+                'description' => 'Production Planning & Inventory Control staff responsible for PR, PR Internal, and material requisitions',
+                'sidebar_permissions' => [
+                    'dashboard',
+                    'stock-notification-master',
+                    'item',
+                    'pr',
+                    'pr-internal',
+                    'report',
+                    'pr-report',
+                    'po-report',
+                    'wh-req-material',
+                    'transfer-stock-return',
+                ],
                 'is_system' => true,
             ],
             [
@@ -96,6 +132,7 @@ class GovernanceAndRbacSeeder extends Seeder
         // 2. PERMISSIONS DEFINITION (BE-02)
         $modules = [
             'pr' => 'Purchase Requisition',
+            'pr_internal' => 'PR Internal',
             'po' => 'Purchase Order',
             'rn' => 'Receive Note (Gate Receiving)',
             'bpb' => 'BPB (Warehouse Inbound)',
@@ -181,31 +218,52 @@ class GovernanceAndRbacSeeder extends Seeder
         }
 
         // 3. ROLE-PERMISSION MAPPINGS
-        // Superadmin: receives all permissions
+        $prInternalCrudIds = Permission::where('module', 'pr_internal')
+            ->whereIn('action', ['view', 'create', 'update', 'delete'])
+            ->pluck('id')
+            ->toArray();
+
+        // Superadmin: receives all permissions; Admin receives all except Standard PR mutations (PPIC-only)
         $roles[Role::SUPERADMIN]->permissions()->sync(array_values(array_map(fn ($p) => $p->id, $allPermissions)));
-        $roles[Role::ADMIN]->permissions()->sync(array_values(array_map(fn ($p) => $p->id, $allPermissions)));
+        $adminPermIds = Permission::where(function ($q) {
+            $q->where('module', '!=', 'pr')
+                ->orWhereNotIn('action', ['create', 'update', 'delete']);
+        })->pluck('id')->toArray();
+        $roles[Role::ADMIN]->permissions()->sync($adminPermIds);
 
         // Approver Tier 1
         $tier1Perms = Permission::where(function ($q) {
             $q->whereIn('action', ['view', 'approve_1', 'unapprove_1'])
                 ->orWhereIn('module', ['reports', 'inventory']);
         })->pluck('id')->toArray();
-        $roles[Role::APPROVER_TIER1]->permissions()->sync($tier1Perms);
+        $roles[Role::APPROVER_TIER1]->permissions()->sync(array_values(array_unique(array_merge($tier1Perms, $prInternalCrudIds))));
 
         // Approver Tier 2
         $tier2Perms = Permission::where(function ($q) {
             $q->whereIn('action', ['view', 'approve_2', 'unapprove_2'])
                 ->orWhereIn('module', ['reports', 'inventory']);
         })->pluck('id')->toArray();
-        $roles[Role::APPROVER_TIER2]->permissions()->sync($tier2Perms);
+        $roles[Role::APPROVER_TIER2]->permissions()->sync(array_values(array_unique(array_merge($tier2Perms, $prInternalCrudIds))));
 
-        // Procurement Staff (includes Master Item management)
+        // Procurement Staff (PO, Master Supplier, Master Item & PR Internal — Standard PR is PPIC-only)
         $procPerms = Permission::where(function ($q) {
-            $q->whereIn('module', ['pr', 'po', 'master_supplier', 'master_item'])
+            $q->whereIn('module', ['po', 'master_supplier', 'master_item'])
                 ->whereIn('action', ['view', 'create', 'update', 'delete'])
                 ->orWhereIn('module', ['reports']);
         })->pluck('id')->toArray();
-        $roles[Role::PROCUREMENT]->permissions()->sync($procPerms);
+        $roles[Role::PROCUREMENT]->permissions()->sync(array_values(array_unique(array_merge($procPerms, $prInternalCrudIds))));
+
+        // PPIC Officer (Standard PR, PR Internal & Request Material access)
+        $ppicPerms = Permission::where(function ($q) {
+            $q->whereIn('module', ['pr', 'rm'])
+                ->whereIn('action', ['view', 'create', 'update', 'delete'])
+                ->orWhere(function ($sq) {
+                    $sq->whereIn('module', ['po', 'master_item'])
+                        ->where('action', 'view');
+                })
+                ->orWhereIn('module', ['reports', 'inventory']);
+        })->pluck('id')->toArray();
+        $roles[Role::PPIC]->permissions()->sync(array_values(array_unique(array_merge($ppicPerms, $prInternalCrudIds))));
 
         // Accounting Staff (includes Master Item and Finance management)
         $accPerms = Permission::where(function ($q) {
@@ -214,14 +272,14 @@ class GovernanceAndRbacSeeder extends Seeder
                 ->orWhereIn('module', ['reports', 'pr', 'po'])
                 ->whereIn('action', ['view']);
         })->pluck('id')->toArray();
-        $roles[Role::ACCOUNTING]->permissions()->sync($accPerms);
+        $roles[Role::ACCOUNTING]->permissions()->sync(array_values(array_unique(array_merge($accPerms, $prInternalCrudIds))));
 
         // Dedicated Master Item Manager (Full Master Item authority)
         $itemMgrPerms = Permission::where(function ($q) {
             $q->where('module', 'master_item')
                 ->orWhere('module', 'master_supplier');
         })->pluck('id')->toArray();
-        $roles[Role::MASTER_ITEM_MANAGER]->permissions()->sync($itemMgrPerms);
+        $roles[Role::MASTER_ITEM_MANAGER]->permissions()->sync(array_values(array_unique(array_merge($itemMgrPerms, $prInternalCrudIds))));
 
         // Warehouse Staff
         $whPerms = Permission::where(function ($q) {
@@ -229,18 +287,21 @@ class GovernanceAndRbacSeeder extends Seeder
                 ->whereIn('action', ['view', 'create', 'update', 'delete'])
                 ->orWhereIn('module', ['reports']);
         })->pluck('id')->toArray();
-        $roles[Role::WAREHOUSE]->permissions()->sync($whPerms);
+        $roles[Role::WAREHOUSE]->permissions()->sync(array_values(array_unique(array_merge($whPerms, $prInternalCrudIds))));
 
-        // Requisitioner
+        // Requisitioner (PR Internal + Request Material — Standard PR is PPIC-only)
         $reqPerms = Permission::where(function ($q) {
-            $q->whereIn('module', ['pr', 'rm'])
+            $q->whereIn('module', ['rm'])
                 ->whereIn('action', ['view', 'create', 'update']);
         })->pluck('id')->toArray();
-        $roles[Role::REQUESTER]->permissions()->sync($reqPerms);
+        $roles[Role::REQUESTER]->permissions()->sync(array_values(array_unique(array_merge($reqPerms, $prInternalCrudIds))));
 
-        // Viewer
-        $viewPerms = Permission::where('action', 'view')->pluck('id')->toArray();
-        $roles[Role::VIEWER]->permissions()->sync($viewPerms);
+        // Viewer (Read-only + PR Internal participation for all users)
+        $viewPerms = Permission::where('action', 'view')
+            ->where('module', '!=', 'pr')
+            ->pluck('id')
+            ->toArray();
+        $roles[Role::VIEWER]->permissions()->sync(array_values(array_unique(array_merge($viewPerms, $prInternalCrudIds))));
 
         // 4. ENSURE REAL ENTERPRISE USERS & PERSONAS (BE-01)
         $enterpriseUsers = [
@@ -267,6 +328,12 @@ class GovernanceAndRbacSeeder extends Seeder
                 'name' => 'Arsyeila Putri',
                 'email' => 'arsyeila.putri@geniusone.internal',
                 'role' => Role::PROCUREMENT,
+            ],
+            [
+                'username' => 'ppic',
+                'name' => 'PPIC Officer',
+                'email' => 'ppic@geniusone.internal',
+                'role' => Role::PPIC,
             ],
             [
                 'username' => 'yustina',

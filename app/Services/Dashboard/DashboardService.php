@@ -34,7 +34,7 @@ class DashboardService
 
         $modules = [];
 
-        if ($this->canAccessModule($user, 'PR', ['approver', 'approver_tier1', 'approver_tier2', 'procurement', 'accounting', 'requester', 'viewer'], ['pr.view', 'pr.create'])) {
+        if ($this->canAccessModule($user, 'PR', ['approver', 'approver_tier1', 'approver_tier2', User::ROLE_PPIC, 'accounting', 'requester', 'viewer'], ['pr.view', 'pr.create'])) {
             $modules[] = 'PR';
         }
 
@@ -76,6 +76,7 @@ class DashboardService
             User::ROLE_APPROVER_TIER1,
             User::ROLE_APPROVER_TIER2,
             User::ROLE_PROCUREMENT,
+            User::ROLE_PPIC,
             User::ROLE_ACCOUNTING,
             User::ROLE_WAREHOUSE,
             User::ROLE_VIEWER,
@@ -226,6 +227,7 @@ class DashboardService
         $canSeeAlerts = $user->isAdmin() || $user->hasRole([
             User::ROLE_WAREHOUSE,
             User::ROLE_PROCUREMENT,
+            User::ROLE_PPIC,
             User::ROLE_ACCOUNTING,
             User::ROLE_VIEWER,
         ]) || $user->hasPermission('inventory.view');

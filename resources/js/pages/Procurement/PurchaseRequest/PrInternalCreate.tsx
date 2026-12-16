@@ -1,14 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
 import { Button } from "../../../components/ui/Button";
 import { Icon } from "../../../components/ui/Icon";
 import { Badge } from "../../../components/ui/Badge";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { CustomDatePicker } from "../../../components/ui/CustomDatePicker";
-import { CustomSelect } from "../../../components/ui/CustomSelect";
-import { LoadingBuffer } from "../../../components/ui/LoadingBuffer";
 import { ItemPickerModal } from "../../Exim/Master/Item/ItemPickerModal";
 import type { ItemRecord } from "../../Exim/Master/Item/item-types";
-import { apiFetch, createPurchaseRequisition } from "../../../data/api";
+import { apiFetch, createPrInternal } from "../../../data/api";
+import { useAuthPermission } from "../../../context/AuthPermissionContext";
 import type { PRItemRow } from "./PurchaseRequisitionCreate";
 
 interface PrInternalCreateProps {
@@ -24,22 +23,24 @@ export function PrInternalCreate({
   onSwitchToProduction,
   availableItems,
 }: PrInternalCreateProps) {
+  const { currentUser, canAccessSidebarItem } = useAuthPermission();
+  const canAccessPrStandard = canAccessSidebarItem("pr");
   const masterItems = availableItems && availableItems.length > 0 ? availableItems : [];
   const today = new Date().toISOString().slice(0, 10);
   const defaultDue = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+  const userDeptId = currentUser?.departments_id ?? currentUser?.department_id ?? undefined;
+  const userDeptName =
+    currentUser?.department && currentUser.department !== "-"
+      ? currentUser.department.trim()
+      : undefined;
+
   const [date, setDate] = useState(today);
   const [dueDate, setDueDate] = useState(defaultDue);
-  const [deptRequest, setDeptRequest] = useState("");
-  const [section, setSection] = useState("");
   const [note, setNote] = useState("");
   const [attachmentName, setAttachmentName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [dbDepartments, setDbDepartments] = useState<string[]>([]);
-  const [dbSections, setDbSections] = useState<string[]>([]);
-  const [loadingLookups, setLoadingLookups] = useState(true);
 
   const [items, setItems] = useState<PRItemRow[]>([]);
   const [isItemPickerOpen, setIsItemPickerOpen] = useState(false);
@@ -48,36 +49,6 @@ export function PrInternalCreate({
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    setLoadingLookups(true);
-    Promise.all([
-      apiFetch("/api/exim/master/departments?per_page=100")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (isMounted && d?.data && Array.isArray(d.data)) {
-            const names = d.data.map((item: any) => item.name || item.departmentName).filter(Boolean);
-            if (names.length > 0) setDbDepartments(names);
-          }
-        })
-        .catch(() => {}),
-      apiFetch("/api/exim/master/sections?per_page=100")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (isMounted && d?.data && Array.isArray(d.data)) {
-            const names = d.data.map((item: any) => item.name || item.sectionName).filter(Boolean);
-            if (names.length > 0) setDbSections(names);
-          }
-        })
-        .catch(() => {}),
-    ]).finally(() => {
-      if (isMounted) setLoadingLookups(false);
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   const handleAddFromMasterPicker = (pickedItems: ItemRecord[]) => {
     const newRows: PRItemRow[] = pickedItems.map((item, idx) => ({
@@ -123,8 +94,6 @@ export function PrInternalCreate({
     const errors: Record<string, string> = {};
     if (!date) errors.date = "Date is required.";
     if (!dueDate) errors.dueDate = "Due Date is required.";
-    if (!deptRequest) errors.deptRequest = "Department is required.";
-    if (!section) errors.section = "Section is required.";
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -145,8 +114,8 @@ export function PrInternalCreate({
     setIsSubmitting(true);
     try {
       const payload = {
-        deptRequest,
-        section,
+        departments_id: userDeptId,
+        deptRequest: userDeptName,
         date,
         due_date: dueDate,
         pr_type: "Internal",
@@ -162,11 +131,11 @@ export function PrInternalCreate({
         })),
       };
 
-      const res = await createPurchaseRequisition(payload as any);
+      const res = await createPrInternal(payload as any);
       if (selectedFile && res?.data?.id) {
         const fd = new FormData();
         fd.append("attachment", selectedFile);
-        await apiFetch(`/api/procurement/pr/${res.data.id}/attachment`, {
+        await apiFetch(`/api/procurement/pr-internal/${res.data.id}/attachment`, {
           method: "POST",
           body: fd,
         }).catch(() => {});
@@ -212,10 +181,6 @@ export function PrInternalCreate({
 
       <div className="tx-panel">
         <form onSubmit={handleSaveClick}>
-          {loadingLookups && (
-            <LoadingBuffer variant="inline" label="Loading departments and sections..." />
-          )}
-
           {/* PR Type Classification Switcher at top of PR creation */}
           <div className="pr-type-selector-bar">
             <div className="pr-type-selector-bar__label">
@@ -223,13 +188,15 @@ export function PrInternalCreate({
               <span>Non-Production requisitions are routed to PR Internal</span>
             </div>
             <div className="pr-type-selector-bar__options">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onSwitchToProduction?.()}
-              >
-                Produksi (PR Standard)
-              </Button>
+              {canAccessPrStandard && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onSwitchToProduction?.()}
+                >
+                  Produksi (PR Standard)
+                </Button>
+              )}
               <Button type="button" variant="primary">
                 Non-Produksi (PR Internal)
               </Button>
@@ -268,50 +235,6 @@ export function PrInternalCreate({
                   setDueDate(val);
                   if (formErrors.dueDate) setFormErrors((prev) => ({ ...prev, dueDate: "" }));
                 }}
-              />
-            </div>
-
-            <div className="master-form-group">
-              <label htmlFor="priDept" className="master-form-label">
-                Department <span className="required-asterisk">*</span>
-              </label>
-              <CustomSelect
-                id="priDept"
-                searchable
-                required
-                invalid={Boolean(formErrors.deptRequest)}
-                value={deptRequest}
-                onChange={(val) => {
-                  setDeptRequest(val);
-                  if (formErrors.deptRequest) setFormErrors((prev) => ({ ...prev, deptRequest: "" }));
-                }}
-                placeholder="Select Department..."
-                options={[
-                  { value: "", label: "Select Department..." },
-                  ...Array.from(new Set(dbDepartments)).map((d) => ({ value: d, label: d })),
-                ]}
-              />
-            </div>
-
-            <div className="master-form-group">
-              <label htmlFor="priSection" className="master-form-label">
-                Section <span className="required-asterisk">*</span>
-              </label>
-              <CustomSelect
-                id="priSection"
-                searchable
-                required
-                invalid={Boolean(formErrors.section)}
-                value={section}
-                onChange={(val) => {
-                  setSection(val);
-                  if (formErrors.section) setFormErrors((prev) => ({ ...prev, section: "" }));
-                }}
-                placeholder="Select Section..."
-                options={[
-                  { value: "", label: "Select Section..." },
-                  ...Array.from(new Set(dbSections)).map((s) => ({ value: s, label: s })),
-                ]}
               />
             </div>
 
@@ -469,7 +392,7 @@ export function PrInternalCreate({
       <ConfirmDialog
         isOpen={showSaveConfirm}
         title="Submit PR Internal?"
-        message={`Submit PR Internal with ${items.length} item(s) for ${deptRequest}?`}
+        message={`Submit PR Internal with ${items.length} item(s)${userDeptName ? ` for ${userDeptName}` : ""}?`}
         confirmLabel="Confirm & Save"
         cancelLabel="Review Form"
         confirmVariant="primary"

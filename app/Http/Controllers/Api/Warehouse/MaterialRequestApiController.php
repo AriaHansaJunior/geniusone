@@ -41,6 +41,8 @@ class MaterialRequestApiController extends Controller
                 'jobNumberModel',
                 'items.item.unit',
                 'items.item.jobNumber',
+                'items.item.defaultWarehouse',
+                'items.originWarehouse',
                 'approvals.user',
                 'creatorUser',
                 'updatedByUser',
@@ -114,6 +116,12 @@ class MaterialRequestApiController extends Controller
             'requestNote' => 'nullable|string',
             'note' => 'nullable|string',
             'items' => 'required|array|min:1',
+            'items.*.origin_warehouses_id' => 'nullable|integer|exists:warehouses,id',
+            'items.*.originWarehousesId' => 'nullable|integer|exists:warehouses,id',
+            'items.*.origin_warehouse_id' => 'nullable|integer|exists:warehouses,id',
+            'items.*.originWarehouseId' => 'nullable|integer|exists:warehouses,id',
+            'items.*.originWarehouse' => 'nullable|string',
+            'items.*.origin_warehouse' => 'nullable|string',
         ]);
 
         $requestedDept = ! empty($validated['departments_id'])
@@ -202,6 +210,7 @@ class MaterialRequestApiController extends Controller
                         'request_material_id' => $reqMaterial->id,
                     ],
                     [
+                        'origin_warehouses_id' => $entry['origin_warehouse']->id,
                         'request' => $entry['quantity'],
                         'remark' => $entry['remark'],
                     ]
@@ -337,11 +346,12 @@ class MaterialRequestApiController extends Controller
             ]);
 
             if ($resolvedItems !== null) {
-                RequestMaterialItem::where('request_material_id', $r->id)->delete();
+                RequestMaterialItem::withTrashed()->where('request_material_id', $r->id)->forceDelete();
                 foreach ($resolvedItems as $entry) {
                     RequestMaterialItem::create([
                         'request_material_id' => $r->id,
                         'items_id' => $entry['item']->id,
+                        'origin_warehouses_id' => $entry['origin_warehouse']->id,
                         'request' => $entry['quantity'],
                         'remark' => $entry['remark'],
                     ]);
@@ -478,21 +488,40 @@ class MaterialRequestApiController extends Controller
             ]);
 
             if ($newStatus === 'Approved') {
-                $r->loadMissing(['items.item', 'warehouse']);
-                if ($r->warehouse) {
-                    $checkPayload = $r->items->map(fn ($rmItem) => [
-                        'items_id' => $rmItem->items_id,
-                        'requestQty' => (float) ($rmItem->request ?? 0),
-                    ])->all();
-                    $this->validateRequestedWarehouseStock($r->warehouse, $checkPayload);
+                $r->loadMissing(['items.item', 'items.originWarehouse', 'warehouse']);
+                $groupedCheck = [];
+                foreach ($r->items as $rmItem) {
+                    $qty = (float) ($rmItem->request ?? 0);
+                    $whId = (int) ($rmItem->origin_warehouses_id ?: $r->warehouses_id);
+                    if ($qty > 0 && $whId > 0) {
+                        $groupedCheck[$whId][$rmItem->items_id] = ($groupedCheck[$whId][$rmItem->items_id] ?? 0.0) + $qty;
+                    }
+                }
+                foreach ($groupedCheck as $originWhId => $itemsNeeded) {
+                    $originWh = Warehouse::find((int) $originWhId);
+                    if (! $originWh) {
+                        continue;
+                    }
+                    foreach ($itemsNeeded as $itemId => $neededQty) {
+                        $available = $this->getWarehouseAvailableStock((int) $itemId, $originWh->id);
+                        if ($available + 1e-6 < $neededQty) {
+                            $item = Item::find($itemId);
+                            $label = $item ? trim("{$item->code} - {$item->name}") : "Item #{$itemId}";
+                            throw ValidationException::withMessages([
+                                'items' => ["Insufficient stock for '{$label}' in origin warehouse '{$originWh->name}': available "
+                                    . number_format($available, 2, '.', '') . ', requested ' . number_format($neededQty, 2, '.', '') . '.'],
+                            ]);
+                        }
+                    }
                 }
 
                 foreach ($r->items as $rmItem) {
                     $qty = (float) ($rmItem->request ?? 0);
                     if ($qty > 0 && ($targetItem = $rmItem->item ?? Item::find($rmItem->items_id))) {
+                        $originWhId = (int) ($rmItem->origin_warehouses_id ?: $r->warehouses_id);
                         $this->inventoryService->recordStockMovement(
                             item: $targetItem,
-                            warehouseId: $r->warehouses_id,
+                            warehouseId: $originWhId,
                             movementType: 'OUT',
                             quantity: $qty,
                             referenceType: 'RM',
@@ -614,14 +643,15 @@ class MaterialRequestApiController extends Controller
     }
 
     /**
-     * Resolve submitted items and validate available stock in the target warehouse.
+     * Resolve submitted items and validate available stock in each item's origin warehouse.
      *
-     * @return array<int, array{item: Item, quantity: float, remark: string}>
+     * @return array<int, array{item: Item, origin_warehouse: Warehouse, quantity: float, remark: string}>
      */
-    private function validateRequestedWarehouseStock(Warehouse $wh, array $rawItems): array
+    private function validateRequestedWarehouseStock(Warehouse $headerWh, array $rawItems): array
     {
         $resolved = [];
-        $totalsByItemId = [];
+        $totalsByOriginAndItem = [];
+        $warehousesById = [$headerWh->id => $headerWh];
 
         foreach ($rawItems as $idx => $it) {
             $itemId = $it['items_id'] ?? $it['itemId'] ?? null;
@@ -644,12 +674,41 @@ class MaterialRequestApiController extends Controller
                 ]);
             }
 
+            $rawOriginWhId = $it['origin_warehouses_id'] ?? $it['originWarehousesId'] ?? $it['origin_warehouse_id'] ?? $it['originWarehouseId'] ?? null;
+            $rawOriginWhName = trim((string) ($it['originWarehouse'] ?? $it['origin_warehouse'] ?? $it['originWarehouseName'] ?? ''));
+            $originWh = null;
+
+            if (! empty($rawOriginWhId) && is_numeric($rawOriginWhId)) {
+                $originWh = Warehouse::find((int) $rawOriginWhId);
+                if (! $originWh) {
+                    throw ValidationException::withMessages([
+                        'items' => ["Row " . ($idx + 1) . ": Origin warehouse ID '{$rawOriginWhId}' was not found."],
+                    ]);
+                }
+            } elseif ($rawOriginWhName !== '') {
+                $originWh = Warehouse::where('name', $rawOriginWhName)
+                    ->orWhere('code', $rawOriginWhName)
+                    ->first();
+                if (! $originWh) {
+                    throw ValidationException::withMessages([
+                        'items' => ["Row " . ($idx + 1) . ": Origin warehouse '{$rawOriginWhName}' was not found."],
+                    ]);
+                }
+            } elseif (! empty($item->warehouses_id)) {
+                $originWh = Warehouse::find((int) $item->warehouses_id) ?? $headerWh;
+            } else {
+                $originWh = $headerWh;
+            }
+
+            $warehousesById[$originWh->id] = $originWh;
+
             $resolved[] = [
                 'item' => $item,
+                'origin_warehouse' => $originWh,
                 'quantity' => $qty,
                 'remark' => (string) ($it['remark'] ?? ''),
             ];
-            $totalsByItemId[$item->id] = ($totalsByItemId[$item->id] ?? 0.0) + $qty;
+            $totalsByOriginAndItem[$originWh->id][$item->id] = ($totalsByOriginAndItem[$originWh->id][$item->id] ?? 0.0) + $qty;
         }
 
         if (empty($resolved)) {
@@ -658,21 +717,24 @@ class MaterialRequestApiController extends Controller
             ]);
         }
 
-        foreach ($totalsByItemId as $itemId => $requestedQty) {
-            $available = $this->getWarehouseAvailableStock((int) $itemId, (int) $wh->id);
-            if ($available + 1e-6 < $requestedQty) {
-                $item = Item::find($itemId);
-                $label = $item ? trim("{$item->code} - {$item->name}") : "Item #{$itemId}";
-                $altText = $this->describeOtherWarehouseStock((int) $itemId, (int) $wh->id);
-                $message = "Insufficient stock for '{$label}' in warehouse '{$wh->name}': available "
-                    . number_format($available, 2, '.', '')
-                    . ', requested '
-                    . number_format($requestedQty, 2, '.', '')
-                    . ($altText !== '' ? ". Stock available in: {$altText}." : '.');
+        foreach ($totalsByOriginAndItem as $originWhId => $itemsByQty) {
+            $originWh = $warehousesById[$originWhId] ?? $headerWh;
+            foreach ($itemsByQty as $itemId => $requestedQty) {
+                $available = $this->getWarehouseAvailableStock((int) $itemId, (int) $originWh->id);
+                if ($available + 1e-6 < $requestedQty) {
+                    $item = Item::find($itemId);
+                    $label = $item ? trim("{$item->code} - {$item->name}") : "Item #{$itemId}";
+                    $altText = $this->describeOtherWarehouseStock((int) $itemId, (int) $originWh->id);
+                    $message = "Insufficient stock for '{$label}' in origin warehouse '{$originWh->name}': available "
+                        . number_format($available, 2, '.', '')
+                        . ', requested '
+                        . number_format($requestedQty, 2, '.', '')
+                        . ($altText !== '' ? ". Stock available in: {$altText}." : '.');
 
-                throw ValidationException::withMessages([
-                    'items' => [$message],
-                ]);
+                    throw ValidationException::withMessages([
+                        'items' => [$message],
+                    ]);
+                }
             }
         }
 
@@ -684,11 +746,14 @@ class MaterialRequestApiController extends Controller
         $wsRow = DB::table('warehouse_stocks')
             ->where('items_id', $itemId)
             ->where('warehouses_id', $warehouseId)
-            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(quantity - COALESCE(allocated_quantity, 0)), 0) as available')
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(allocated_quantity), 0) as total_alloc, COALESCE(SUM(quantity - COALESCE(allocated_quantity, 0)), 0) as available')
             ->first();
 
         if ($wsRow && (int) $wsRow->cnt > 0) {
-            return max(0.0, (float) $wsRow->available);
+            $wsAvail = max(0.0, (float) $wsRow->available);
+            if ($wsAvail > 0 || (float) $wsRow->total_alloc > 0) {
+                return $wsAvail;
+            }
         }
 
         $pivotQty = DB::table('item_warehouse')
@@ -729,13 +794,20 @@ class MaterialRequestApiController extends Controller
         $requestCode = $r->request_number;
         $jobNum = $r->jobNumberModel?->name ?? $r->job_number ?? '';
 
-        $items = $r->items->map(function ($it, $idx) use ($requestCode, $jobNum, $stockByItem) {
+        $items = $r->items->map(function ($it, $idx) use ($r, $requestCode, $jobNum, $stockByItem) {
             $item = $it->item;
-            $stockQty = $item ? (float) ($stockByItem[$item->id] ?? $item->stock ?? 0) : 0.0;
+            $originWh = $it->originWarehouse ?? $r->warehouse;
+            $originWhId = $it->origin_warehouses_id ?: $r->warehouses_id;
+            $stockQty = $item
+                ? ($originWhId ? $this->getWarehouseAvailableStock((int) $item->id, (int) $originWhId) : (float) ($stockByItem[$item->id] ?? $item->stock ?? 0))
+                : 0.0;
 
             return [
                 'id' => "{$requestCode}-ITM-" . ($idx + 1),
                 'items_id' => $it->items_id,
+                'origin_warehouses_id' => $originWhId,
+                'originWarehousesId' => $originWhId,
+                'originWarehouseName' => $originWh?->name ?? '',
                 'itemCode' => $item?->code ?? '',
                 'externalCode' => $item?->external_code ?? '-',
                 'itemName' => $item?->name ?? '',

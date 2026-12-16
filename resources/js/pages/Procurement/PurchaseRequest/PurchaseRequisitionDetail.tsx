@@ -81,7 +81,7 @@ export function PurchaseRequisitionDetail({
   useEffect(() => {
     let isMounted = true;
     setIsLoadingDetail(true);
-    fetchDetail("pr", code)
+    fetchDetail(isInternalView ? "pr-internal" : "pr", code)
       .then((item) => {
         if (isMounted && item) {
           setRow(item);
@@ -289,7 +289,7 @@ export function PurchaseRequisitionDetail({
       setClosedMapVersion((v) => v + 1);
 
       // Refresh the document so the computed PR status comes from the database
-      const fresh = await fetchDetail("pr", row.id ? String(row.id) : code);
+      const fresh = await fetchDetail(isInternalView ? "pr-internal" : "pr", row.id ? String(row.id) : code);
       if (fresh) setRow(fresh);
     } catch (err: any) {
       notifyError("PR Item Closing Failed", err?.message || "Failed to update the PR item closing status.");
@@ -459,12 +459,13 @@ export function PurchaseRequisitionDetail({
       return;
     }
 
+    const endpointPrefix = isInternalView ? "/api/procurement/pr-internal" : "/api/procurement/pr";
     const fallbackId = row.id ? String(row.id) : docNumber;
     const rawUrl = row.attachment_url ? String(row.attachment_url) : "";
     const targetUrl =
       rawUrl && !rawUrl.includes("/storage/")
         ? rawUrl
-        : `/api/procurement/pr/${encodeURIComponent(fallbackId)}/attachment`;
+        : `${endpointPrefix}/${encodeURIComponent(fallbackId)}/attachment`;
 
     try {
       await downloadAuthenticatedFile(
@@ -500,8 +501,9 @@ export function PurchaseRequisitionDetail({
       const formData = new FormData();
       formData.append("attachment_file", file);
       const targetId = row.id ? String(row.id) : docNumber;
+      const endpointPrefix = isInternalView ? "/api/procurement/pr-internal" : "/api/procurement/pr";
       const res = await apiFetch(
-        `/api/procurement/pr/${encodeURIComponent(targetId)}/attachment`,
+        `${endpointPrefix}/${encodeURIComponent(targetId)}/attachment`,
         {
           method: "POST",
           body: formData,
@@ -517,7 +519,7 @@ export function PurchaseRequisitionDetail({
         attachment_file: data.attachment_file || file.name,
         attachment_url:
           data.attachment_url ||
-          `/api/procurement/pr/${encodeURIComponent(targetId)}/attachment`,
+          `${endpointPrefix}/${encodeURIComponent(targetId)}/attachment`,
       }));
       notifySuccess("Attachment Uploaded", "Technical specification attachment updated.");
     } catch (err) {

@@ -48,6 +48,8 @@ class InternalPrAndWarehouseBindingTest extends TestCase
 
     protected User $procurement;
 
+    protected User $ppic;
+
     protected User $warehouseUser;
 
     protected User $approver1;
@@ -151,6 +153,15 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             'password' => 'secret123',
             'role' => User::ROLE_PROCUREMENT,
             'departments_id' => $this->deptProduction->id,
+            'status' => 1,
+        ]);
+        $this->ppic = User::create([
+            'username' => 'int-ppic',
+            'name' => 'PPIC Officer',
+            'email' => 'int-ppic@geniusone.test',
+            'password' => 'secret123',
+            'role' => User::ROLE_PPIC,
+            'departments_id' => $this->deptOffice->id,
             'status' => 1,
         ]);
         $this->warehouseUser = User::create([
@@ -296,13 +307,22 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             'status' => 1,
         ]);
 
-        // 1. Standard PR rejects Non-Production item -> 422
-        $this->actingAs($this->requester, 'web')
+        // 1. Standard PR rejects Non-Production item -> 422 (tested as PPIC); non-PPIC roles get 403
+        $this->actingAs($this->ppic, 'web')
             ->postJson('/api/procurement/pr', [
                 'departments_id' => $this->deptOffice->id,
                 'items' => [['items_id' => $nonProdItem->id, 'quantity' => 5]],
             ])
             ->assertStatus(422);
+
+        foreach ([$this->requester, $this->procurement, $this->warehouseUser] as $nonPpicUser) {
+            $this->actingAs($nonPpicUser, 'web')
+                ->postJson('/api/procurement/pr', [
+                    'departments_id' => $this->deptProduction->id,
+                    'items' => [['items_id' => $prodItem->id, 'quantity' => 5]],
+                ])
+                ->assertStatus(403);
+        }
 
         // 2. Internal PR rejects Production item -> 422
         $this->actingAs($this->requester, 'web')
@@ -321,7 +341,7 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             ])
             ->assertStatus(422);
 
-        // 4. Valid PR Internal succeeds with /PRI-IMLI/ numbering, label, and Non-Production item check metadata
+        // 4. Valid PR Internal succeeds for ALL roles (requester, procurement, warehouse, ppic)
         $internalRes = $this->actingAs($this->requester, 'web')
             ->postJson('/api/procurement/pr-internal', [
                 'departments_id' => $this->deptOffice->id,
@@ -339,8 +359,30 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $internalPrNumber = (string) $internalRes->json('data.pr_number');
         $this->assertStringContainsString('/PRI-IMLI/', $internalPrNumber);
 
-        // 5. Valid Standard PR succeeds with /PR-IMLI/ and PRODUCTION metadata
-        $stdRes = $this->actingAs($this->procurement, 'web')
+        // 5. Procurement & Warehouse CAN create PR Internal (201), and only PPIC CAN create Standard PR (201)
+        $this->actingAs($this->procurement, 'web')
+            ->postJson('/api/procurement/pr-internal', [
+                'items' => [['items_id' => $nonProdItem->id, 'quantity' => 5]],
+            ])
+            ->assertStatus(201);
+
+        $this->actingAs($this->warehouseUser, 'web')
+            ->postJson('/api/procurement/pr-internal', [
+                'items' => [['items_id' => $nonProdItem->id, 'quantity' => 3]],
+            ])
+            ->assertStatus(201);
+
+        $ppicInternalRes = $this->actingAs($this->ppic, 'web')
+            ->postJson('/api/procurement/pr-internal', [
+                'due_date' => now()->addDays(7)->format('Y-m-d'),
+                'items' => [['items_id' => $nonProdItem->id, 'quantity' => 2]],
+            ]);
+        $ppicInternalRes->assertStatus(201)
+            ->assertJsonPath('data.pr_category', 'INTERNAL')
+            ->assertJsonPath('data.is_internal', true)
+            ->assertJsonPath('data.departments_id', $this->deptOffice->id);
+
+        $stdRes = $this->actingAs($this->ppic, 'web')
             ->postJson('/api/procurement/pr', [
                 'departments_id' => $this->deptProduction->id,
                 'items' => [['items_id' => $prodItem->id, 'quantity' => 20]],
@@ -351,15 +393,20 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             ->assertJsonPath('data.items.0.usage_type', 'PRODUCTION')
             ->assertJsonPath('data.items.0.is_production', true);
 
-        // 6. Index filtering separates PR Internal & Standard PR cleanly
+        $stdPrId = (int) $stdRes->json('data.id');
+
+        // Non-PPIC cannot alter Standard PR through /pr-internal/{id} endpoint -> 403
         $this->actingAs($this->procurement, 'web')
+            ->putJson("/api/procurement/pr-internal/{$stdPrId}", ['note' => 'Bypass'])
+            ->assertStatus(403);
+
+        // 6. Index filtering separates PR Internal & Standard PR cleanly
+        $this->actingAs($this->ppic, 'web')
             ->getJson('/api/procurement/pr-internal')
             ->assertOk()
-            ->assertJsonCount(1, 'rows')
-            ->assertJsonPath('rows.0.prNumber', $internalPrNumber)
-            ->assertJsonPath('rows.0.items.0.usage_label', 'Non-Produksi');
+            ->assertJsonCount(4, 'rows');
 
-        $this->actingAs($this->procurement, 'web')
+        $this->actingAs($this->ppic, 'web')
             ->getJson('/api/procurement/pr?pr_category=STANDARD')
             ->assertOk()
             ->assertJsonCount(1, 'rows')
@@ -371,12 +418,12 @@ class InternalPrAndWarehouseBindingTest extends TestCase
             ->postJson("/api/procurement/pr-internal/{$internalPrId}/approve", ['tier' => 1])
             ->assertOk();
 
-        $this->actingAs($this->procurement, 'web')
+        $this->actingAs($this->ppic, 'web')
             ->getJson('/api/procurement/pr-internal/approved-items')
             ->assertOk()
             ->assertJsonCount(0, 'item_ids');
 
-        $this->actingAs($this->procurement, 'web')
+        $this->actingAs($this->ppic, 'web')
             ->postJson('/api/procurement/pr', [
                 'departments_id' => $this->deptOffice->id,
                 'items' => [['items_id' => $nonProdItem->id, 'quantity' => 5]],
@@ -392,13 +439,13 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $this->assertTrue($approvedPr->isFullyApproved());
         $this->assertContains($approvedPr->status, ['Approved', 'Outstanding']);
 
-        $this->actingAs($this->procurement, 'web')
+        $this->actingAs($this->ppic, 'web')
             ->getJson('/api/procurement/pr-internal/approved-items')
             ->assertOk()
             ->assertJsonPath('item_ids.0', $nonProdItem->id)
             ->assertJsonPath('data.0.pr_numbers.0', $internalPrNumber);
 
-        $unlockedStdPrRes = $this->actingAs($this->procurement, 'web')
+        $unlockedStdPrRes = $this->actingAs($this->ppic, 'web')
             ->postJson('/api/procurement/pr', [
                 'departments_id' => $this->deptOffice->id,
                 'items' => [['items_id' => $nonProdItem->id, 'quantity' => 10, 'remark' => 'From PR Internal']],
@@ -721,7 +768,7 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $itemId = (int) $itemRes->json('data.id');
 
         $prRes = $this->actingAs($this->requester, 'web')
-            ->postJson('/api/procurement/pr', [
+            ->postJson('/api/procurement/pr-internal', [
                 'departments_id' => $this->deptOffice->id,
                 'sections_id' => $this->sectionDefault->id,
                 'due_date' => now()->addDays(5)->format('Y-m-d'),
@@ -742,5 +789,169 @@ class InternalPrAndWarehouseBindingTest extends TestCase
         $this->actingAs($this->requester, 'web')
             ->get('/procurement/transactions/pr-internal/create')
             ->assertStatus(200);
+    }
+
+    public function test_request_material_supports_multiple_items_from_different_origin_warehouses(): void
+    {
+        $itemFromAtk = Item::create([
+            'code' => 'ITM-RM-MULTI-1',
+            'name' => 'Marker Spidol',
+            'classifications_id' => $this->classification->id,
+            'facilities_id' => $this->facilityNonKb->id,
+            'units_of_measurements_id' => $this->uom->id,
+            'item_types_id' => $this->itemType->id,
+            'warehouses_id' => $this->whAtk->id,
+            'usage_type' => Item::USAGE_NON_PRODUCTION,
+            'status' => 1,
+        ]);
+
+        $itemFromProd = Item::create([
+            'code' => 'ITM-RM-MULTI-2',
+            'name' => 'Safety Helmet',
+            'classifications_id' => $this->classification->id,
+            'facilities_id' => $this->facilityNonKb->id,
+            'units_of_measurements_id' => $this->uom->id,
+            'item_types_id' => $this->itemType->id,
+            'warehouses_id' => $this->whProduction->id,
+            'usage_type' => Item::USAGE_PRODUCTION,
+            'status' => 1,
+        ]);
+
+        DB::table('warehouse_stocks')->insert([
+            [
+                'items_id' => $itemFromAtk->id,
+                'warehouses_id' => $this->whAtk->id,
+                'quantity' => 20,
+                'available_quantity' => 20,
+                'allocated_quantity' => 0,
+                'location_type' => 'Warehouse',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'items_id' => $itemFromProd->id,
+                'warehouses_id' => $this->whProduction->id,
+                'quantity' => 30,
+                'available_quantity' => 30,
+                'allocated_quantity' => 0,
+                'location_type' => 'Warehouse',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+        DB::table('item_warehouse')->insert([
+            ['items_id' => $itemFromAtk->id, 'warehouses_id' => $this->whAtk->id, 'quantity' => 20, 'created_at' => now(), 'updated_at' => now()],
+            ['items_id' => $itemFromProd->id, 'warehouses_id' => $this->whProduction->id, 'quantity' => 30, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        // Create RM with 2 items from 2 different origin warehouses (without destination_location_id)
+        $rmRes = $this->actingAs($this->requester, 'web')
+            ->postJson('/api/warehouse/request-materials', [
+                'type_of_request_id' => $this->requestType->id,
+                'requestNote' => 'Multi origin warehouse request',
+                'items' => [
+                    [
+                        'items_id' => $itemFromAtk->id,
+                        'origin_warehouses_id' => $this->whAtk->id,
+                        'requestQty' => 4,
+                        'remark' => 'From ATK warehouse',
+                    ],
+                    [
+                        'items_id' => $itemFromProd->id,
+                        'origin_warehouses_id' => $this->whProduction->id,
+                        'requestQty' => 6,
+                        'remark' => 'From Production warehouse',
+                    ],
+                ],
+            ]);
+
+        $rmRes->assertStatus(201)
+            ->assertJsonPath('data.warehouseId', $this->whAtk->id)
+            ->assertJsonPath('data.items.0.origin_warehouses_id', $this->whAtk->id)
+            ->assertJsonPath('data.items.0.originWarehouseName', $this->whAtk->name)
+            ->assertJsonPath('data.items.0.stockQty', 20)
+            ->assertJsonPath('data.items.1.origin_warehouses_id', $this->whProduction->id)
+            ->assertJsonPath('data.items.1.originWarehouseName', $this->whProduction->name)
+            ->assertJsonPath('data.items.1.stockQty', 30);
+
+        $rmId = (int) $rmRes->json('data.rawId');
+
+        // Approve Tier 1 & Tier 2 -> deducts stock from each item's origin warehouse
+        $this->actingAs($this->approver1, 'web')
+            ->postJson("/api/warehouse/request-materials/{$rmId}/approve", ['tier' => 1])
+            ->assertOk();
+        $this->actingAs($this->approver2, 'web')
+            ->postJson("/api/warehouse/request-materials/{$rmId}/approve", ['tier' => 2])
+            ->assertOk();
+
+        $this->assertEquals(
+            16.0,
+            (float) DB::table('warehouse_stocks')
+                ->where('items_id', $itemFromAtk->id)
+                ->where('warehouses_id', $this->whAtk->id)
+                ->value('quantity')
+        );
+        $this->assertEquals(
+            24.0,
+            (float) DB::table('warehouse_stocks')
+                ->where('items_id', $itemFromProd->id)
+                ->where('warehouses_id', $this->whProduction->id)
+                ->value('quantity')
+        );
+    }
+
+    public function test_request_material_reads_positive_pivot_stock_when_warehouse_stocks_has_stale_zero_row(): void
+    {
+        $itemPivot = Item::create([
+            'code' => 'ITM-PIVOT-ONLY',
+            'name' => 'Seeded Stock Item',
+            'classifications_id' => $this->classification->id,
+            'facilities_id' => $this->facilityNonKb->id,
+            'units_of_measurements_id' => $this->uom->id,
+            'item_types_id' => $this->itemType->id,
+            'warehouses_id' => $this->whAtk->id,
+            'usage_type' => Item::USAGE_NON_PRODUCTION,
+            'stock' => 15,
+            'status' => 1,
+        ]);
+
+        DB::table('item_warehouse')->insert([
+            'items_id' => $itemPivot->id,
+            'warehouses_id' => $this->whAtk->id,
+            'quantity' => 15,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Simulate stale zero row with 0 allocations in warehouse_stocks
+        DB::table('warehouse_stocks')->insert([
+            'items_id' => $itemPivot->id,
+            'warehouses_id' => $this->whAtk->id,
+            'quantity' => 0,
+            'available_quantity' => 0,
+            'allocated_quantity' => 0,
+            'location_type' => 'Warehouse',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $reportRes = $this->actingAs($this->ppic, 'web')
+            ->getJson('/api/warehouse/reports/stock-item?per_page=1000&search=ITM-PIVOT-ONLY');
+        $reportRes->assertOk()
+            ->assertJsonPath('data.0.warehouseBalances.0.availableQuantity', 15);
+
+        $rmRes = $this->actingAs($this->requester, 'web')
+            ->postJson('/api/warehouse/request-materials', [
+                'type_of_request_id' => $this->requestType->id,
+                'items' => [
+                    [
+                        'items_id' => $itemPivot->id,
+                        'origin_warehouses_id' => $this->whAtk->id,
+                        'requestQty' => 5,
+                    ],
+                ],
+            ]);
+        $rmRes->assertStatus(201)
+            ->assertJsonPath('data.items.0.stockQty', 15);
     }
 }

@@ -240,6 +240,53 @@ export function FilterPanel({ page, filters = {}, onFilterChange }: FilterPanelP
     );
   }
 
+  if (page === "pr-internal") {
+    return (
+      <div className="filters">
+        <Field
+          label="PR creation date"
+          value={getVal("dateRange", "01 Mar – 31 Mar 2025")}
+          icon="calendar"
+          options={[
+            { value: "01 Mar – 31 Mar 2025", label: "01 Mar – 31 Mar 2025" },
+            { value: "all", label: "All Dates" },
+            { value: "this_month", label: "This Month (Oct 2026)" },
+            { value: "last_month", label: "Last Month (Sep 2026)" },
+            { value: "year_2026", label: "Year 2026" },
+            { value: "custom", label: "Custom Date Range" },
+          ]}
+          onChange={(v) => handleChange("dateRange", v)}
+        />
+        <Field
+          label="Status"
+          value={getVal("status", "all")}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "ordered", label: "Ordered" },
+            { value: "outstanding", label: "Outstanding" },
+            { value: "waiting_1", label: "Waiting for Approve 1" },
+            { value: "waiting_2", label: "Waiting for Approve 2" },
+            { value: "approved_1", label: "Approved 1" },
+            { value: "approved_2", label: "Approved 2" },
+            { value: "approved", label: "Approved (Complete)" },
+            { value: "partial_closing", label: "Partial Closing" },
+            { value: "closing", label: "Closing" },
+            { value: "ready", label: "Ready" },
+            { value: "rejected", label: "Rejected" },
+          ]}
+          onChange={(v) => handleChange("status", v)}
+        />
+        <Field
+          label="Supplier / item"
+          value={getVal("supplierItem", "")}
+          isInput={true}
+          inputPlaceholder="All suppliers & items"
+          onInputChange={(v) => handleChange("supplierItem", v)}
+        />
+      </div>
+    );
+  }
+
   // PR Filter Panel (Default)
   return (
     <div className="filters">

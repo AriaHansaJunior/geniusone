@@ -494,7 +494,7 @@ export function RequestMaterialIndex({
                           </button>
                         </td>
                         <td>{item.requestDate}</td>
-                        <td>{item.destinationLocation}</td>
+                        <td>{item.warehouseDestination || item.destinationLocation || "—"}</td>
                         <td>
                           <span className="cell-dept">{item.department}</span>
                         </td>

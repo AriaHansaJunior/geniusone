@@ -4,6 +4,8 @@ export interface RequestMaterialItemRow {
   id: string;
   items_id?: number;
   job_number_id?: number;
+  origin_warehouses_id?: number;
+  originWarehouseName?: string;
   itemCode: string;
   externalCode: string;
   itemName: string;

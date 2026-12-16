@@ -465,6 +465,11 @@ export async function fetchRequestMaterials(): Promise<RequestMaterialRecord[] |
       ? r.items.map((it: any, iIdx: number) => ({
           id: String(it.id || `item-${iIdx + 1}`),
           items_id: it.items_id ? Number(it.items_id) : undefined,
+          origin_warehouses_id:
+            it.origin_warehouses_id ?? it.originWarehousesId
+              ? Number(it.origin_warehouses_id ?? it.originWarehousesId)
+              : undefined,
+          originWarehouseName: it.originWarehouseName || it.originWarehouse || "",
           itemCode: it.itemCode || it.item_code || it.item?.code || "-",
           externalCode: it.externalCode || it.external_code || it.item?.external_code || "-",
           itemName: it.itemName || it.item_name || it.item?.name || "-",
@@ -526,6 +531,8 @@ export async function saveRequestMaterialApi(record: RequestMaterialRecord & Rec
     note: record.requestNote,
     items: (record.items || []).map((it: any) => ({
       items_id: it.items_id || undefined,
+      origin_warehouses_id: it.origin_warehouses_id || undefined,
+      originWarehouse: it.originWarehouseName || undefined,
       itemCode: it.itemCode,
       itemName: it.itemName,
       unit: it.unit,

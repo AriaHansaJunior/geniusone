@@ -243,7 +243,7 @@ function buildUrl(endpoint: string, params?: Record<string, string | number | un
  * Returns an empty result (never mock data) when the request fails.
  */
 export async function fetchList(
-  module: "pr" | "po" | "report" | "warehouse",
+  module: "pr" | "pr-internal" | "po" | "report" | "warehouse",
   searchOrParams: string | { search?: string; perPage?: number; page?: number; view?: string } = ""
 ): Promise<ListResponse> {
   const params: Record<string, string | number | undefined> = {};
@@ -278,7 +278,7 @@ export async function fetchList(
  * Fetch a single document detail from the database. Returns null when not found.
  */
 export async function fetchDetail(
-  module: "pr" | "po" | "report" | "warehouse" | "rn",
+  module: "pr" | "pr-internal" | "po" | "report" | "warehouse" | "rn",
   code: string
 ): Promise<TableRow | null> {
   try {
@@ -423,6 +423,30 @@ export async function downloadAuthenticatedFile(
     }>;
   }): Promise<{ status: string; message?: string; data?: any } | null> {
     return apiPost("/api/procurement/pr", payload);
+  }
+
+  /**
+   * Create a new PR Internal (Non-Production requisition open to all authenticated users).
+   */
+  export async function createPrInternal(payload: {
+    departments_id?: number;
+    deptRequest?: string;
+    date?: string;
+    due_date: string;
+    pr_type?: string;
+    pr_category?: string;
+    note?: string;
+    items: Array<{
+      items_id?: number;
+      itemCode?: string;
+      itemName?: string;
+      quantity: number | string;
+      dueDate?: string;
+      due_date?: string;
+      remark?: string;
+    }>;
+  }): Promise<{ status: string; message?: string; data?: any } | null> {
+    return apiPost("/api/procurement/pr-internal", payload);
   }
 
   /**

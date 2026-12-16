@@ -19,7 +19,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['username', 'name', 'email', 'password', 'photo', 'role', 'departments_id', 'warehouses_id', 'job_title', 'employee_id', 'preferred_language', 'status', 'sidebar_permissions'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'bound_device_hash'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -35,6 +35,8 @@ class User extends Authenticatable
 
     public const ROLE_PROCUREMENT = 'procurement';
 
+    public const ROLE_PPIC = 'ppic';
+
     public const ROLE_ACCOUNTING = 'accounting';
 
     public const ROLE_MASTER_ITEM_MANAGER = 'master_item_manager';
@@ -49,9 +51,15 @@ class User extends Authenticatable
 
     public const ROLE_PERMISSIONS = [
         self::ROLE_SUPERADMIN => ['*'],
-        self::ROLE_ADMIN => ['*'],
+        self::ROLE_ADMIN => [
+            'po.*', 'rn.*', 'bpb.*', 'rm.*', 'return.*',
+            'pr_internal.*',
+            'master_supplier.*', 'master_item.*', 'master_warehouse.*', 'master_department.*', 'master_finance.*',
+            'users.*', 'roles.manage', 'audit.view', 'reports.*', 'inventory.*', 'report.view',
+        ],
         self::ROLE_APPROVER_TIER1 => [
             'pr.view', 'pr.approve_1', 'pr.unapprove_1',
+            'pr_internal.*',
             'po.view', 'po.approve_1', 'po.unapprove_1',
             'rn.view', 'rn.approve_1', 'rn.unapprove_1',
             'bpb.view', 'bpb.approve_1', 'bpb.unapprove_1',
@@ -61,6 +69,7 @@ class User extends Authenticatable
         ],
         self::ROLE_APPROVER_TIER2 => [
             'pr.view', 'pr.approve_2', 'pr.unapprove_2',
+            'pr_internal.*',
             'po.view', 'po.approve_2', 'po.unapprove_2',
             'rn.view', 'rn.approve_2', 'rn.unapprove_2',
             'bpb.view', 'bpb.approve_2', 'bpb.unapprove_2',
@@ -69,20 +78,30 @@ class User extends Authenticatable
             'report.view',
         ],
         self::ROLE_PROCUREMENT => [
-            'pr.view', 'pr.create', 'pr.update', 'pr.delete',
+            'pr_internal.*',
             'po.view', 'po.create', 'po.update', 'po.delete',
             'master_item.view', 'master_item.create', 'master_item.update',
             'master_supplier.view', 'report.view',
         ],
+        self::ROLE_PPIC => [
+            'pr.view', 'pr.create', 'pr.update', 'pr.delete',
+            'pr_internal.*',
+            'po.view',
+            'rm.view', 'rm.create', 'rm.update',
+            'master_item.view', 'report.view', 'reports.*',
+        ],
         self::ROLE_ACCOUNTING => [
+            'pr_internal.*',
             'master_item.view', 'master_item.create', 'master_item.update',
             'master_finance.*', 'report.view', 'reports.*', 'pr.view', 'po.view',
         ],
         self::ROLE_MASTER_ITEM_MANAGER => [
+            'pr_internal.*',
             'master_item.*', 'master_supplier.view', 'report.view',
         ],
         self::ROLE_APPROVER => [
             'pr.view', 'pr.approve_1', 'pr.unapprove_1', 'pr.approve_2', 'pr.unapprove_2',
+            'pr_internal.*',
             'po.view', 'po.approve_1', 'po.unapprove_1', 'po.approve_2', 'po.unapprove_2',
             'rn.view', 'rn.approve_1', 'rn.unapprove_1', 'rn.approve_2', 'rn.unapprove_2',
             'bpb.view', 'bpb.approve_1', 'bpb.unapprove_1', 'bpb.approve_2', 'bpb.unapprove_2',
@@ -90,6 +109,7 @@ class User extends Authenticatable
             'report.view',
         ],
         self::ROLE_WAREHOUSE => [
+            'pr_internal.*',
             'rn.view', 'rn.create', 'rn.update',
             'bpb.view', 'bpb.create', 'bpb.update',
             'rm.view', 'rm.create', 'rm.update',
@@ -97,12 +117,13 @@ class User extends Authenticatable
             'report.view',
         ],
         self::ROLE_REQUESTER => [
-            'pr.view', 'pr.create', 'pr.update',
+            'pr_internal.*',
             'rm.view', 'rm.create', 'rm.update',
             'report.view',
         ],
         self::ROLE_VIEWER => [
-            'pr.view', 'po.view', 'rn.view', 'bpb.view', 'rm.view', 'report.view',
+            'pr_internal.*',
+            'po.view', 'rn.view', 'bpb.view', 'rm.view', 'report.view',
         ],
     ];
 
@@ -120,7 +141,33 @@ class User extends Authenticatable
             'departments_id' => 'integer',
             'warehouses_id' => 'integer',
             'sidebar_permissions' => 'array',
+            'device_lock_enabled' => 'boolean',
+            'can_switch_audit_role' => 'boolean',
+            'device_bound_at' => 'datetime',
         ];
+    }
+
+    public function isDeviceLocked(): bool
+    {
+        return (bool) ($this->device_lock_enabled ?? false);
+    }
+
+    public function canSwitchAuditRole(): bool
+    {
+        return (bool) ($this->can_switch_audit_role ?? false);
+    }
+
+    public function matchesBoundDevice(?string $rawDeviceKey): bool
+    {
+        if (! $this->isDeviceLocked() || empty($this->bound_device_hash)) {
+            return true;
+        }
+
+        if ($rawDeviceKey === null || trim($rawDeviceKey) === '') {
+            return false;
+        }
+
+        return hash_equals((string) $this->bound_device_hash, hash('sha256', trim($rawDeviceKey)));
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Models\Warehouse\RequestMaterial;
 
 use App\Models\Concerns\HasCompositePrimaryKey;
 use App\Models\Master\Material\Item;
+use App\Models\Warehouse\Facility\Warehouse;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,7 @@ class RequestMaterialItem extends Model
     protected $fillable = [
         'items_id',
         'request_material_id',
+        'origin_warehouses_id',
         'request',
         'remark',
     ];
@@ -29,6 +31,11 @@ class RequestMaterialItem extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class, 'items_id');
+    }
+
+    public function originWarehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'origin_warehouses_id');
     }
 
     public function requestMaterial(): BelongsTo

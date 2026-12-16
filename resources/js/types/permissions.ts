@@ -113,6 +113,9 @@ export interface UserAccount {
   status?: "active" | "inactive" | number;
   isSuperAdmin?: boolean;
   is_super_admin?: boolean;
+  device_lock_enabled?: boolean;
+  can_switch_audit_role?: boolean;
+  available_audit_roles?: Array<{ code: string; label: string }>;
   permissions?: UserPermissionMap | string[];
   sidebar_permissions?: string[] | null;
   createdAt?: string;
