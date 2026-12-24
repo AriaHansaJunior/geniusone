@@ -20,11 +20,9 @@ interface PrInternalCreateProps {
 export function PrInternalCreate({
   onBack,
   onSaveSuccess,
-  onSwitchToProduction,
   availableItems,
 }: PrInternalCreateProps) {
-  const { currentUser, canAccessSidebarItem } = useAuthPermission();
-  const canAccessPrStandard = canAccessSidebarItem("pr");
+  const { currentUser } = useAuthPermission();
   const masterItems = availableItems && availableItems.length > 0 ? availableItems : [];
   const today = new Date().toISOString().slice(0, 10);
   const defaultDue = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -181,28 +179,6 @@ export function PrInternalCreate({
 
       <div className="tx-panel">
         <form onSubmit={handleSaveClick}>
-          {/* PR Type Classification Switcher at top of PR creation */}
-          <div className="pr-type-selector-bar">
-            <div className="pr-type-selector-bar__label">
-              <strong>Requisition Need Type</strong>
-              <span>Non-Production requisitions are routed to PR Internal</span>
-            </div>
-            <div className="pr-type-selector-bar__options">
-              {canAccessPrStandard && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => onSwitchToProduction?.()}
-                >
-                  Production (PR Standard)
-                </Button>
-              )}
-              <Button type="button" variant="primary">
-                Non-Production (PR Internal)
-              </Button>
-            </div>
-          </div>
-
           <div className="tx-header-grid">
             <div className="master-form-group">
               <label htmlFor="priDate" className="master-form-label">

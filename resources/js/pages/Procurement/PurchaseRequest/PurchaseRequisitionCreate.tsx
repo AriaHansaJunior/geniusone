@@ -48,12 +48,14 @@ interface PurchaseRequisitionCreateProps {
 export function PurchaseRequisitionCreate({
   onBack,
   onSaveSuccess,
-  onSwitchToInternal,
   availableJobNumbers,
   availableItems,
 }: PurchaseRequisitionCreateProps) {
-  const { canAccessSidebarItem } = useAuthPermission();
-  const canAccessPrInternal = canAccessSidebarItem("pr-internal");
+  const { currentUser } = useAuthPermission();
+  const userDeptName =
+    currentUser?.department && currentUser.department !== "-"
+      ? currentUser.department.trim()
+      : "";
   const masterItems = availableItems && availableItems.length > 0 ? availableItems : [];
   const today = new Date().toISOString().slice(0, 10);
   const defaultDue = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -62,7 +64,7 @@ export function PurchaseRequisitionCreate({
   const [prType, setPrType] = useState<"Eksternal" | "Internal">("Eksternal");
   const [date, setDate] = useState(today);
   const [dueDate, setDueDate] = useState(defaultDue);
-  const [deptRequest, setDeptRequest] = useState("");
+  const [deptRequest, setDeptRequest] = useState(userDeptName);
   const [section, setSection] = useState("");
   const [attachmentName, setAttachmentName] = useState<string>("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -100,7 +102,18 @@ export function PurchaseRequisitionCreate({
         .then((d) => {
           if (isMounted && d?.data && Array.isArray(d.data)) {
             const names = d.data.map((item: any) => item.name || item.sectionName).filter(Boolean);
-            if (names.length > 0) setDbSections(names);
+            if (names.length > 0) {
+              setDbSections(names);
+              setSection((prev) => {
+                if (prev) return prev;
+                const deptLower = userDeptName.toLowerCase();
+                const matched =
+                  (deptLower && names.find((n: string) => n.toLowerCase().includes(deptLower))) ||
+                  names.find((n: string) => n.toLowerCase() === "general") ||
+                  names[0];
+                return matched || "";
+              });
+            }
           }
         })
         .catch(() => {}),
@@ -126,6 +139,13 @@ export function PurchaseRequisitionCreate({
       isMounted = false;
     };
   }, []);
+
+  // Sync Dept. Request automatically when currentUser loads
+  useEffect(() => {
+    if (userDeptName && !deptRequest) {
+      setDeptRequest(userDeptName);
+    }
+  }, [userDeptName, deptRequest]);
 
   // Items Grid State
   const [items, setItems] = useState<PRItemRow[]>([]);
@@ -578,26 +598,6 @@ export function PurchaseRequisitionCreate({
           {loadingLookups && (
             <LoadingBuffer variant="inline" label="Loading departments and sections..." />
           )}
-          {onSwitchToInternal && canAccessPrInternal && (
-            <div className="pr-type-selector-bar">
-              <div className="pr-type-selector-bar__label">
-                <strong>Requisition Need Type</strong>
-                <span>Standard PR (Production &amp; 2x-Approved PR Internal Items) or create a new PR Internal</span>
-              </div>
-              <div className="pr-type-selector-bar__options">
-                <Button type="button" variant="primary">
-                  Standard PR
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onSwitchToInternal}
-                >
-                  Non-Production (PR Internal)
-                </Button>
-              </div>
-            </div>
-          )}
           {/* Header 5-column layout */}
             <div className="tx-header-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
               {/* 1. Date */}
@@ -668,7 +668,7 @@ export function PurchaseRequisitionCreate({
                   placeholder="Select Data . . ."
                   options={[
                     { value: "", label: "Select Data . . ." },
-                    ...Array.from(new Set(dbDepartments)).map((d) => ({ value: d, label: d })),
+                    ...Array.from(new Set([...(userDeptName ? [userDeptName] : []), ...dbDepartments])).map((d) => ({ value: d, label: d })),
                   ]}
                 />
                 {formErrors.deptRequest && <span className="master-form-error">{formErrors.deptRequest}</span>}
@@ -753,7 +753,7 @@ export function PurchaseRequisitionCreate({
             {/* Context bar with Dept. Create and Action Buttons */}
             <div className="tx-context-bar">
               <div className="tx-context-text">
-                Dept. Create: <strong>{deptRequest || "—"}</strong>
+                Dept. Create: <strong>{userDeptName || deptRequest || "—"}</strong>
               </div>
 
               <div className="tx-context-actions">

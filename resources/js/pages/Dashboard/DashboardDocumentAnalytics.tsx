@@ -24,6 +24,7 @@ interface DashboardDocumentAnalyticsProps {
 
 const MODULE_LABELS: Record<string, string> = {
   PR: "Purchase Requisition",
+  PR_INTERNAL: "PR Internal",
   PO: "Purchase Order",
   RN: "Receive Note",
   BPB: "Receive Material (BPB)",
@@ -114,6 +115,7 @@ export function DashboardDocumentAnalytics({
     const slug = docToSlug(docNumber || String(docId));
     switch (docType.toUpperCase()) {
       case "PR":
+      case "PR_INTERNAL":
         onNavigateDetail?.("pr", slug);
         break;
       case "PO":
@@ -371,9 +373,9 @@ export function DashboardDocumentAnalytics({
                           </button>
                         </td>
                         <td>
-                          <Badge tone={doc.is_internal || doc.pr_category === "INTERNAL" ? "orange" : "blue"}>
+                          <Badge tone={doc.document_type === "PR_INTERNAL" || doc.is_internal || doc.pr_category === "INTERNAL" ? "orange" : "blue"}>
                             {doc.document_type_label ||
-                              (doc.is_internal || doc.pr_category === "INTERNAL" ? "PR Internal" : doc.document_type)}
+                              (doc.document_type === "PR_INTERNAL" || doc.is_internal || doc.pr_category === "INTERNAL" ? "PR Internal" : doc.document_type)}
                           </Badge>
                         </td>
                         <td>{doc.created_at ? doc.created_at.slice(0, 10) : "—"}</td>

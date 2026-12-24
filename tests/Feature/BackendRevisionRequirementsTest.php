@@ -463,20 +463,47 @@ class BackendRevisionRequirementsTest extends TestCase
             ->getJson('/api/dashboard/summary?modules=PO')
             ->assertStatus(403);
 
-        // 4. Procurement is restricted from PR and sees PO only (2 total: 1 GOODS Approved complete, 1 SERVICE Approved pending Berita Acara -> 1/2 = 50%)
+        // 4. Procurement is restricted from Standard PR, sees PO + own PR_INTERNAL
         $procRes = $this->actingAs($this->procurement, 'web')->getJson('/api/dashboard/summary');
         $procRes->assertOk()
-            ->assertJsonPath('data.accessible_modules', ['PO'])
+            ->assertJsonPath('data.accessible_modules', ['PR_INTERNAL', 'PO'])
             ->assertJsonPath('data.total', 2)
             ->assertJsonPath('data.completed', 1)
             ->assertJsonPath('data.incomplete', 1)
             ->assertJsonPath('data.completion_rate', 50);
 
+        // Procurement creates a PR Internal (Pending Stage 1) -> visible in own tracking & Pending Approvals as 'PR Internal'
+        $procInternalPr = PurchaseRequisition::create([
+            'pr_number' => '0009/PRI-IMLI/XII/2026',
+            'pr_category' => PurchaseRequisition::CATEGORY_INTERNAL,
+            'is_internal' => true,
+            'departments_id' => $this->deptA->id,
+            'sections_id' => $this->sectionA->id,
+            'creator' => $this->procurement->id,
+            'date' => '2026-11-23',
+            'due_date' => '2026-11-30',
+            'status' => 'Waiting for Approve 1',
+        ]);
+        $procTrackInternal = $this->actingAs($this->procurement, 'web')
+            ->getJson('/api/dashboard/tracking?document_type=PR_INTERNAL');
+        $procTrackInternal->assertOk()
+            ->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.document_number', $procInternalPr->pr_number)
+            ->assertJsonPath('rows.0.document_type', 'PR_INTERNAL')
+            ->assertJsonPath('rows.0.document_type_label', 'PR Internal');
+
+        $pendingWithInternal = $this->actingAs($this->approver1, 'web')
+            ->getJson('/api/dashboard/pending-approvals')
+            ->assertOk();
+        $pendingPriRow = collect($pendingWithInternal->json('rows'))->firstWhere('docNumber', $procInternalPr->pr_number);
+        $this->assertNotNull($pendingPriRow);
+        $this->assertSame('PR Internal', $pendingPriRow['docType']);
+
         $this->actingAs($this->procurement, 'web')
             ->getJson('/api/dashboard/summary?modules=PR')
             ->assertStatus(403);
 
-        // PPIC role can access PR metrics (4 total: 3 approved including Outstanding PR Internal),
+        // PPIC role can access Standard PR (3 total: 2 approved) and PR_INTERNAL (2 total: 1 approved) separately without double-counting,
         // and receives 0 Pending Approvals because PPIC lacks approve_1 / approve_2 permissions
         $ppicUser = User::create([
             'username' => 'rev-ppic',
@@ -489,8 +516,13 @@ class BackendRevisionRequirementsTest extends TestCase
         $this->actingAs($ppicUser, 'web')
             ->getJson('/api/dashboard/summary?modules=PR')
             ->assertOk()
-            ->assertJsonPath('data.total', 4)
-            ->assertJsonPath('data.completed', 3);
+            ->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.completed', 2);
+        $this->actingAs($ppicUser, 'web')
+            ->getJson('/api/dashboard/summary?modules=PR_INTERNAL')
+            ->assertOk()
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.completed', 1);
         $this->actingAs($ppicUser, 'web')
             ->getJson('/api/dashboard/pending-approvals')
             ->assertOk()
@@ -500,7 +532,7 @@ class BackendRevisionRequirementsTest extends TestCase
         $this->actingAs($this->admin, 'web')
             ->getJson('/api/dashboard/tracking?scope=all')
             ->assertOk()
-            ->assertJsonPath('meta.total', 6);
+            ->assertJsonPath('meta.total', 7);
     }
 
     public function test_service_po_flow_blocks_kawasan_berikat_and_rn_and_closes_via_berita_acara(): void

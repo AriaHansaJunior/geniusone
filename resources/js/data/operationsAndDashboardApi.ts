@@ -1168,7 +1168,7 @@ export interface DashboardPendingApproval {
   id: string;
   rawId?: string | null;
   module: "purchase_requisition" | "purchase_order" | "receive_note" | "bpb" | "request_material" | "transfer_stock_return";
-  docType: "PR" | "PO" | "Receive Note" | "Receive Material (BPB)" | "Request Material" | "Transfer Stock Return";
+  docType: "PR" | "PR Internal" | "PO" | "Receive Note" | "Receive Material (BPB)" | "Request Material" | "Transfer Stock Return";
   docNumber: string;
   date: string;
   party: string;

@@ -19,7 +19,7 @@ use Illuminate\Validation\UnauthorizedException;
 
 class DashboardService
 {
-    public const SUPPORTED_MODULES = ['PR', 'PO', 'RN', 'BPB', 'RM', 'TSR', 'STOCK_TRANSFER'];
+    public const SUPPORTED_MODULES = ['PR', 'PR_INTERNAL', 'PO', 'RN', 'BPB', 'RM', 'TSR', 'STOCK_TRANSFER'];
 
     /**
      * Resolve which document modules the user can access on the Dashboard.
@@ -36,6 +36,10 @@ class DashboardService
 
         if ($this->canAccessModule($user, 'PR', ['approver', 'approver_tier1', 'approver_tier2', User::ROLE_PPIC, 'accounting', 'requester', 'viewer'], ['pr.view', 'pr.create'])) {
             $modules[] = 'PR';
+        }
+
+        if ($this->canAccessModule($user, 'PR_INTERNAL', ['approver', 'approver_tier1', 'approver_tier2', User::ROLE_PROCUREMENT, User::ROLE_PPIC, 'accounting', 'warehouse', 'requester', 'viewer'], ['pr_internal.view', 'pr_internal.create', 'pr_internal.*'])) {
+            $modules[] = 'PR_INTERNAL';
         }
 
         if ($this->canAccessModule($user, 'PO', ['approver', 'approver_tier1', 'approver_tier2', 'procurement', 'accounting', 'viewer'], ['po.view', 'po.create'])) {
@@ -278,7 +282,7 @@ class DashboardService
                     ->where(function ($query) use ($terminalStatuses) {
                         $query->whereNull('pr.status')->orWhereNotIn('pr.status', $terminalStatuses);
                     })
-                    ->select('pr.id', 'pr.pr_number as document_number', 'pr.date as document_date', 'pr.created_at', 'pr.status', 'd.name as party')
+                    ->select('pr.id', 'pr.pr_number as document_number', 'pr.date as document_date', 'pr.created_at', 'pr.status', 'pr.is_internal', 'pr.pr_category', 'd.name as party')
                     ->selectRaw('NULL as amount, NULL as currency'),
             ],
             [
@@ -381,11 +385,17 @@ class DashboardService
                 }
 
                 $amount = $row->amount !== null ? (float) $row->amount : null;
+                $isInternalPr = $source['module'] === 'purchase_requisition' && (
+                    (bool) ($row->is_internal ?? false)
+                    || strtoupper((string) ($row->pr_category ?? '')) === PurchaseRequisition::CATEGORY_INTERNAL
+                    || str_contains(strtoupper((string) $row->document_number), '/PRI-')
+                );
+                $docTypeLabel = $isInternalPr ? 'PR Internal' : $source['doc_type'];
 
                 $item = [
                     'id' => strtolower($source['doc_type']).'-'.$row->id,
                     'module' => $source['module'],
-                    'docType' => $source['doc_type'],
+                    'docType' => $docTypeLabel,
                     'docNumber' => (string) $row->document_number,
                     'date' => $this->formatDashboardDate($dateValue),
                     'party' => (string) ($row->party ?: '—'),
@@ -461,16 +471,48 @@ class DashboardService
         return false;
     }
 
+    private function standardPrQuery(): Builder
+    {
+        return PurchaseRequisition::query()->where(function (Builder $q) {
+            $q->where(function (Builder $inner) {
+                $inner->whereNull('is_internal')->orWhere('is_internal', false);
+            })->where(function (Builder $inner) {
+                $inner->whereNull('pr_category')->orWhere('pr_category', '!=', PurchaseRequisition::CATEGORY_INTERNAL);
+            });
+        });
+    }
+
+    private function internalPrQuery(): Builder
+    {
+        return PurchaseRequisition::query()->where(function (Builder $q) {
+            $q->where('is_internal', true)
+                ->orWhere('pr_category', PurchaseRequisition::CATEGORY_INTERNAL);
+        });
+    }
+
     private function countModuleCompletion(string $module, User $user, bool $isGlobalScope): array
     {
         return match ($module) {
             'PR' => $this->aggregateSimpleStatusModule(
                 'PR',
-                PurchaseRequisition::query(),
+                $this->standardPrQuery(),
                 'creator',
                 ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Closed'],
                 $user,
                 $isGlobalScope
+            ),
+            'PR_INTERNAL' => $this->aggregateSimpleStatusModule(
+                'PR_INTERNAL',
+                $this->internalPrQuery(),
+                'creator',
+                ['Approved', 'Approved 2', 'Outstanding', 'Ordered', 'Closed'],
+                $user,
+                $isGlobalScope && ($user->isAdmin() || $user->hasRole([
+                    User::ROLE_APPROVER,
+                    User::ROLE_APPROVER_TIER1,
+                    User::ROLE_APPROVER_TIER2,
+                    User::ROLE_PPIC,
+                ]))
             ),
             'PO' => $this->aggregatePurchaseOrderModule($user, $isGlobalScope),
             'RN' => $this->aggregateSimpleStatusModule(
@@ -595,7 +637,8 @@ class DashboardService
     private function trackingBaseQuery(string $module, ?int $creatorId, string $search): Builder
     {
         $query = match ($module) {
-            'PR' => PurchaseRequisition::query(),
+            'PR' => $this->standardPrQuery(),
+            'PR_INTERNAL' => $this->internalPrQuery(),
             'PO' => PurchaseOrder::query(),
             'RN' => ReceiveNote::query(),
             'BPB' => BpbReceiveMaterial::query(),
@@ -607,7 +650,7 @@ class DashboardService
 
         if ($creatorId !== null) {
             $creatorColumn = match ($module) {
-                'PR', 'RM' => 'creator',
+                'PR', 'PR_INTERNAL', 'RM' => 'creator',
                 'STOCK_TRANSFER' => 'creator_id',
                 default => 'creator_id',
             };
@@ -616,7 +659,7 @@ class DashboardService
 
         if ($search !== '') {
             $numberColumn = match ($module) {
-                'PR' => 'pr_number',
+                'PR', 'PR_INTERNAL' => 'pr_number',
                 'PO' => 'po_number',
                 'RN' => 'rn_number',
                 'BPB' => 'bpb_number',
@@ -638,7 +681,8 @@ class DashboardService
     ): Collection
     {
         return match ($module) {
-            'PR' => $this->trackPurchaseRequisitions($creatorId, $search, $limit),
+            'PR' => $this->trackPurchaseRequisitions($creatorId, $search, $limit, false),
+            'PR_INTERNAL' => $this->trackPurchaseRequisitions($creatorId, $search, $limit, true),
             'PO' => $this->trackPurchaseOrders($creatorId, $search, $limit),
             'RN' => $this->trackReceiveNotes($creatorId, $search, $limit),
             'BPB' => $this->trackBpbs($creatorId, $search, $limit),
@@ -649,9 +693,13 @@ class DashboardService
         };
     }
 
-    private function trackPurchaseRequisitions(?int $creatorId, string $search, ?int $limit = null): Collection
+    private function trackPurchaseRequisitions(?int $creatorId, string $search, ?int $limit = null, ?bool $onlyInternal = null): Collection
     {
-        $query = PurchaseRequisition::query();
+        $query = match ($onlyInternal) {
+            true => $this->internalPrQuery(),
+            false => $this->standardPrQuery(),
+            default => PurchaseRequisition::query(),
+        };
         if ($creatorId !== null) {
             $query->where('creator', $creatorId);
         }
@@ -695,13 +743,15 @@ class DashboardService
                 'status' => $po->status,
             ])->values()->all();
 
+            $isInternalDoc = $pr->isInternalPr();
+
             return [
                 'document_id' => $pr->id,
                 'document_number' => $pr->pr_number,
-                'document_type' => 'PR',
-                'document_type_label' => $pr->isInternalPr() ? 'PR Internal' : 'PR',
-                'pr_category' => $pr->pr_category ?? ($pr->isInternalPr() ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD),
-                'is_internal' => $pr->isInternalPr(),
+                'document_type' => $isInternalDoc ? 'PR_INTERNAL' : 'PR',
+                'document_type_label' => $isInternalDoc ? 'PR Internal' : 'PR',
+                'pr_category' => $pr->pr_category ?? ($isInternalDoc ? PurchaseRequisition::CATEGORY_INTERNAL : PurchaseRequisition::CATEGORY_STANDARD),
+                'is_internal' => $isInternalDoc,
                 'purpose_label' => $pr->purpose_label,
                 'created_at' => $this->formatIsoDate($pr->created_at ?? $pr->date),
                 'created_at_ts' => $this->toTimestamp($pr->created_at ?? $pr->date),

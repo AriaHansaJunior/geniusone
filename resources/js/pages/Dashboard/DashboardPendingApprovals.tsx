@@ -242,6 +242,7 @@ export function DashboardPendingApprovals({
     if (docTypeFilter !== "all") {
       result = result.filter((i) => {
         if (docTypeFilter === "pr") return i.docType === "PR";
+        if (docTypeFilter === "pr_internal") return i.docType === "PR Internal";
         if (docTypeFilter === "po") return i.docType === "PO";
         if (docTypeFilter === "rn") return i.docType === "Receive Note";
         if (docTypeFilter === "bpb") return i.docType === "Receive Material (BPB)";
@@ -297,6 +298,8 @@ export function DashboardPendingApprovals({
     switch (type) {
       case "PR":
         return "blue";
+      case "PR Internal":
+        return "orange";
       case "PO":
         return "purple";
       case "Receive Note":
@@ -489,6 +492,7 @@ export function DashboardPendingApprovals({
                   options={[
                     { value: "all", label: "All Document Types" },
                     { value: "pr", label: "Purchase Requisition" },
+                    { value: "pr_internal", label: "PR Internal" },
                     { value: "po", label: "Purchase Order" },
                     { value: "rn", label: "Receive Note (RN)" },
                     { value: "bpb", label: "Receive Material (BPB)" },

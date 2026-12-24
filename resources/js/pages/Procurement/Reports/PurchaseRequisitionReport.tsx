@@ -73,8 +73,9 @@ export function PurchaseRequisitionReport({
   const [startDate, setStartDate] = useState("2026-01-01");
   const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [statusFilter, setStatusFilter] = useState<PrReportStatus | "All">("All");
-  const [deptFilter, setDeptFilter] = useState("All Departemen");
-  const [sectionFilter, setSectionFilter] = useState("All Section");
+  const [prCategoryFilter, setPrCategoryFilter] = useState<"ALL" | "STANDARD" | "INTERNAL">("ALL");
+  const [deptFilter, setDeptFilter] = useState("All Departments");
+  const [sectionFilter, setSectionFilter] = useState("All Sections");
   const [approvalFilter, setApprovalFilter] = useState<PrApprovalStatus | "All">(
     "All"
   );
@@ -96,8 +97,8 @@ export function PurchaseRequisitionReport({
   // ---------------------------------------------------------------------------
   const [records, setRecords] = useState<PrReportRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [departmentsList, setDepartmentsList] = useState<string[]>(["All Departemen"]);
-  const [sectionsList, setSectionsList] = useState<string[]>(["All Section"]);
+  const [departmentsList, setDepartmentsList] = useState<string[]>(["All Departments"]);
+  const [sectionsList, setSectionsList] = useState<string[]>(["All Sections"]);
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export function PurchaseRequisitionReport({
       .then((rows) => {
         if (isMounted && Array.isArray(rows)) {
           const names = Array.from(new Set(rows.map((d) => d.sectionName || d.unit).filter(Boolean)));
-          setDepartmentsList(["All Departemen", ...names]);
+          setDepartmentsList(["All Departments", ...names]);
         }
       })
       .catch(() => {});
@@ -123,7 +124,7 @@ export function PurchaseRequisitionReport({
       .then((rows: any[]) => {
         if (isMounted && Array.isArray(rows)) {
           const names = Array.from(new Set(rows.map((s: any) => s.name || s.section_name).filter(Boolean)));
-          setSectionsList(["All Section", ...names]);
+          setSectionsList(["All Sections", ...names]);
         }
       })
       .catch(() => {});
@@ -204,6 +205,16 @@ export function PurchaseRequisitionReport({
       if (isoStart && record.prDateRaw < isoStart) return false;
       if (isoEnd && record.prDateRaw > isoEnd) return false;
 
+      // PR Category Filter (Standard PR vs PR Internal)
+      if (prCategoryFilter !== "ALL") {
+        const isInternalPr =
+          String(record.prNumber || "").toUpperCase().includes("/PRI-") ||
+          Boolean((record as any).is_internal) ||
+          String((record as any).pr_category || "").toUpperCase() === "INTERNAL";
+        if (prCategoryFilter === "INTERNAL" && !isInternalPr) return false;
+        if (prCategoryFilter === "STANDARD" && isInternalPr) return false;
+      }
+
       // Status Filter
       if (statusFilter !== "All" && record.status !== statusFilter) {
         return false;
@@ -211,14 +222,14 @@ export function PurchaseRequisitionReport({
 
       // Department Filter
       if (
-        deptFilter !== "All Departemen" &&
+        deptFilter !== "All Departments" &&
         record.deptRequest !== deptFilter
       ) {
         return false;
       }
 
       // Section Filter
-      if (sectionFilter !== "All Section" && record.section !== sectionFilter) {
+      if (sectionFilter !== "All Sections" && record.section !== sectionFilter) {
         return false;
       }
 
@@ -257,6 +268,7 @@ export function PurchaseRequisitionReport({
     startDate,
     endDate,
     statusFilter,
+    prCategoryFilter,
     deptFilter,
     sectionFilter,
     approvalFilter,
@@ -544,6 +556,25 @@ export function PurchaseRequisitionReport({
                 </label>
               </div>
             </div>
+          </div>
+
+          {/* PR Category Dropdown */}
+          <div className="pr-filter-group pr-filter-group--dept">
+            <label className="pr-filter-label">
+              PR Type
+            </label>
+            <CustomSelect
+              value={prCategoryFilter}
+              onChange={(val) => {
+                setPrCategoryFilter(val as "ALL" | "STANDARD" | "INTERNAL");
+                setCurrentPage(1);
+              }}
+              options={[
+                { value: "ALL", label: "All PR Types" },
+                { value: "STANDARD", label: "Purchase Requisition" },
+                { value: "INTERNAL", label: "PR Internal" },
+              ]}
+            />
           </div>
 
           {/* Dept. Request Dropdown */}
