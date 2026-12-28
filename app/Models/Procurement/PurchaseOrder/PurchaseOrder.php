@@ -182,17 +182,13 @@ class PurchaseOrder extends Model
 
     public function getPpnAttribute(): float
     {
-        if ($this->isKawasanBerikat()) {
-            return 0.0;
-        }
-
         $overallFactor = max(0.0, 1.0 - (max(0.0, (float) ($this->discount_overall_percent ?? 0)) / 100));
 
         return round((float) $this->items->sum(function ($it) use ($overallFactor) {
-            if ($it->ditangguhkan_kawasan_berikat) {
+            $rate = (float) ($it->ppn?->value ?? $this->ppn_rate ?? 11.0);
+            if ($rate <= 0) {
                 return 0.0;
             }
-            $rate = (float) ($it->ppn?->value ?? $this->ppn_rate ?? 11.0);
             $dpp = (float) $it->dpp > 0
                 ? (float) $it->dpp
                 : max(0.0, round(((float) $it->price * ((float) $it->order > 0 ? (float) $it->order : 1.0)) - (float) $it->discount, 2));

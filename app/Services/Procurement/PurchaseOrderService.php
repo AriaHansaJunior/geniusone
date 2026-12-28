@@ -132,12 +132,17 @@ class PurchaseOrderService
             $latestDeliv = $headerData['latest_delivery'] ?? now()->addDays(14);
             $orderCategory = $this->resolveOrderCategory($headerData, $poTypeId ? (int) $poTypeId : null);
 
+            $effectivePpnRate = (float) ($headerData['ppn_rate'] ?? 11);
+
             if ($orderCategory === 'SERVICE') {
                 if (array_key_exists('is_kawasan_berikat', $headerData) && (bool) $headerData['is_kawasan_berikat'] === true) {
                     throw new InvalidArgumentException('Service Purchase Orders (PO Jasa) cannot be flagged as Kawasan Berikat / physical goods warehouse orders.');
                 }
                 $isKawasanBerikat = false;
                 $resolvedFacility = 'NON FASILITAS';
+            } elseif ($effectivePpnRate <= 0) {
+                // Kawasan Berikat cannot be enabled when PPN is inactive
+                $isKawasanBerikat = false;
             } else {
                 $isKawasanBerikat = array_key_exists('is_kawasan_berikat', $headerData)
                     ? (bool) $headerData['is_kawasan_berikat']
@@ -228,12 +233,19 @@ class PurchaseOrderService
                 $effectivePoTypeId ? (int) $effectivePoTypeId : null
             );
 
+            $effectiveUpdatePpnRate = array_key_exists('ppn_rate', $headerData)
+                ? (float) $headerData['ppn_rate']
+                : (float) ($order->ppn_rate ?? 11);
+
             if ($orderCategory === 'SERVICE') {
                 if (array_key_exists('is_kawasan_berikat', $headerData) && (bool) $headerData['is_kawasan_berikat'] === true) {
                     throw new InvalidArgumentException('Service Purchase Orders (PO Jasa) cannot be flagged as Kawasan Berikat / physical goods warehouse orders.');
                 }
                 $isKawasanBerikat = false;
                 $facilityInput = 'NON FASILITAS';
+            } elseif ($effectiveUpdatePpnRate <= 0) {
+                // Kawasan Berikat cannot be enabled when PPN is inactive
+                $isKawasanBerikat = false;
             } else {
                 $isKawasanBerikat = array_key_exists('is_kawasan_berikat', $headerData)
                     ? (bool) $headerData['is_kawasan_berikat']

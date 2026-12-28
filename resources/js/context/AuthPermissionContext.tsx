@@ -393,6 +393,20 @@ export function AuthPermissionProvider({ children }: { children: React.ReactNode
         return isSuperAdmin || roleLower === "ppic";
       }
 
+      // Purchase Order is restricted to Purchasing/Procurement, Approvers, Accounting, and Admin/SuperAdmin
+      if (itemId === "po") {
+        return (
+          isSuperAdmin ||
+          roleLower === "admin" ||
+          roleLower === "procurement" ||
+          roleLower === "purchasing" ||
+          roleLower === "approver" ||
+          roleLower === "approver_tier1" ||
+          roleLower === "approver_tier2" ||
+          roleLower === "accounting"
+        );
+      }
+
       if (isSuperAdmin) return true;
 
       // 1. User-level / backend-resolved sidebar_permissions

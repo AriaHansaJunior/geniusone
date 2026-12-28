@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { MasterDeleteButton } from "../../../components/ui/MasterDeleteButton";
 import { useMasterDelete } from "../../../hooks/useMasterDelete";
 import { useNotification } from "../../../context/NotificationContext";
+import { fetchMasterDepartments } from "../../../data/masterApi";
 import { initialWarehouseMasterRecords } from "./warehouse-master-data";
 import type {
   WarehouseMasterRecord,
@@ -39,6 +40,7 @@ export function MasterWarehouseIndex({
     useMasterDelete<WarehouseMasterRecord>((r) => r.id, onDelete);
 
   const [localRecords, setLocalRecords] = useState<WarehouseMasterRecord[]>(records);
+  const [departmentsByWarehouse, setDepartmentsByWarehouse] = useState<Record<string, string[]>>({});
   const [search, setSearch] = useState("");
   const [pageSize, setPageSize] = useState<number>(25);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -49,6 +51,38 @@ export function MasterWarehouseIndex({
   useEffect(() => {
     setLocalRecords(records);
   }, [records]);
+
+  useEffect(() => {
+    let active = true;
+    fetchMasterDepartments()
+      .then((depts) => {
+        if (!active || !Array.isArray(depts)) return;
+        const grouped: Record<string, string[]> = {};
+        depts.forEach((d) => {
+          const whId = d.warehouseId ? String(d.warehouseId) : "";
+          const whName = (d.warehouseName || "").trim().toLowerCase();
+          const deptLabel = d.sectionName || d.unit || "";
+          if (!deptLabel) return;
+          if (whId) {
+            grouped[`id:${whId}`] = Array.from(new Set([...(grouped[`id:${whId}`] || []), deptLabel]));
+          }
+          if (whName) {
+            grouped[`name:${whName}`] = Array.from(new Set([...(grouped[`name:${whName}`] || []), deptLabel]));
+          }
+        });
+        setDepartmentsByWarehouse(grouped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const getDepartmentsForWarehouse = (wh: WarehouseMasterRecord): string[] => {
+    const byId = departmentsByWarehouse[`id:${wh.id}`] || [];
+    const byName = departmentsByWarehouse[`name:${String(wh.name || "").trim().toLowerCase()}`] || [];
+    return Array.from(new Set([...byId, ...byName]));
+  };
 
   const getWarehouseTypeString = (val: any): string => {
     if (!val) return "Raw Material";
@@ -63,7 +97,8 @@ export function MasterWarehouseIndex({
       const matchName = String(rec.name || "").toLowerCase().includes(query);
       const matchType = getWarehouseTypeString(rec.type).toLowerCase().includes(query);
       const matchDesc = String(rec.description || "").toLowerCase().includes(query);
-      return matchName || matchType || matchDesc;
+      const matchDept = getDepartmentsForWarehouse(rec).some((d) => d.toLowerCase().includes(query));
+      return matchName || matchType || matchDesc || matchDept;
     });
   }, [localRecords, search]);
 
@@ -218,6 +253,7 @@ export function MasterWarehouseIndex({
                     <span>Warehouse Type</span>
                     {renderSortIndicator("type")}
                   </th>
+                  <th className="master-col-mw175">Assigned Departments</th>
                   <th
                     className="sortable-th master-sortable-th master-col-description"
                     onClick={() => handleSort("description")}
@@ -237,10 +273,10 @@ export function MasterWarehouseIndex({
               </thead>
               <tbody>
                 {isLoading && paginatedRecords.length === 0 ? (
-                  <TableLoadingRow colSpan={6} label="Loading Warehouses..." />
+                  <TableLoadingRow colSpan={7} label="Loading Warehouses..." />
                 ) : paginatedRecords.length === 0 ? (
                   <tr>
-                      <td colSpan={6} className="empty-table-cell">
+                      <td colSpan={7} className="empty-table-cell">
                         <div className="empty master-empty-box">
                           <div className="empty__icon master-empty-icon">
                             <Icon name="search" size={24} />
@@ -270,6 +306,20 @@ export function MasterWarehouseIndex({
                           </button>
                         </td>
                         <td>{getWarehouseTypeString(wh.type)}</td>
+                        <td>
+                          {(() => {
+                            const depts = getDepartmentsForWarehouse(wh);
+                            if (depts.length === 0) return <span className="master-cell-muted">—</span>;
+                            return (
+                              <div className="pr-ref-cell-group" title={depts.join(", ")}>
+                                <span className="badge badge--blue">{depts[0]}</span>
+                                {depts.length > 1 && (
+                                  <span className="badge badge--gray">+{depts.length - 1}</span>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
                         <td className="master-cell-muted">{wh.description || "-"}</td>
                         <td className="master-cell-center">
                           <StatusToggle

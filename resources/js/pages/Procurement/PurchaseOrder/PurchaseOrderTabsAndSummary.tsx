@@ -621,7 +621,7 @@ export function PurchaseOrderTabsAndSummary({
             <span>{ppnAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
 
-          {/* Kawasan Berikat Routing Rule: checked = Via Receive Note (RN); unchecked = Direct to BPB */}
+          {/* Kawasan Berikat Routing Rule: requires PPN active; checked = Via Receive Note (RN); unchecked = Direct to BPB */}
           <div
             className="po-summary-row"
             style={{
@@ -629,20 +629,26 @@ export function PurchaseOrderTabsAndSummary({
               background: "rgba(241, 245, 249, 0.7)",
               borderRadius: "var(--radius-xs)",
               fontSize: "11.5px",
+              opacity: isPpnActive ? 1 : 0.65,
             }}
           >
             <label
               className="master-checkbox-label"
+              title={!isPpnActive ? "Enable PPN (11%) first to select Kawasan Berikat" : undefined}
               style={{
                 fontSize: "11.5px",
                 gap: "6px",
-                cursor: "pointer",
+                cursor: isPpnActive ? "pointer" : "not-allowed",
               }}
             >
               <input
                 type="checkbox"
-                checked={isKawasanBerikat}
-                onChange={(e) => setIsKawasanBerikat(e.target.checked)}
+                checked={isPpnActive && isKawasanBerikat}
+                disabled={!isPpnActive}
+                onChange={(e) => {
+                  if (!isPpnActive) return;
+                  setIsKawasanBerikat(e.target.checked);
+                }}
               />
               <span style={{ fontWeight: 600 }}>
                 Kawasan Berikat
@@ -651,11 +657,11 @@ export function PurchaseOrderTabsAndSummary({
             <span
               style={{
                 fontSize: "11px",
-                color: isKawasanBerikat ? "var(--blue-700)" : "var(--muted)",
+                color: isPpnActive && isKawasanBerikat ? "var(--blue-700)" : "var(--muted)",
                 fontWeight: 700,
               }}
             >
-              {isKawasanBerikat ? "Via Receive Note (RN)" : "Direct to BPB"}
+              {isPpnActive && isKawasanBerikat ? "Via Receive Note (RN)" : "Direct to BPB"}
             </span>
           </div>
 

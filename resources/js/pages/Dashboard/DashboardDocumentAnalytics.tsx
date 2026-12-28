@@ -16,6 +16,7 @@ import { docToSlug } from "../../utils/docSlug";
 
 interface DashboardDocumentAnalyticsProps {
   onNavigateDetail?: (module: "pr" | "po" | "report" | "warehouse", identifier: string) => void;
+  onNavigatePrInternalDetail?: (identifier: string) => void;
   onNavigateReceiveNoteDetail?: (rnNumber: string) => void;
   onNavigateRequestMaterialDetail?: (id: string) => void;
   onNavigateTransferStockReturnDetail?: (code: string) => void;
@@ -43,6 +44,7 @@ function getStatusTone(status: string): "green" | "blue" | "orange" | "red" | "p
 
 export function DashboardDocumentAnalytics({
   onNavigateDetail,
+  onNavigatePrInternalDetail,
   onNavigateReceiveNoteDetail,
   onNavigateRequestMaterialDetail,
   onNavigateTransferStockReturnDetail,
@@ -115,8 +117,14 @@ export function DashboardDocumentAnalytics({
     const slug = docToSlug(docNumber || String(docId));
     switch (docType.toUpperCase()) {
       case "PR":
-      case "PR_INTERNAL":
         onNavigateDetail?.("pr", slug);
+        break;
+      case "PR_INTERNAL":
+        if (onNavigatePrInternalDetail) {
+          onNavigatePrInternalDetail(slug);
+        } else {
+          onNavigateDetail?.("pr", slug);
+        }
         break;
       case "PO":
         onNavigateDetail?.("po", slug);

@@ -1082,9 +1082,8 @@ const totalPph = useMemo(() => {
 }, [items]);
 
 const grandTotal = useMemo(() => {
-  const effectivePpn = isPpnActive && !isKawasanBerikat ? ppnAmount : 0;
-  return dpp + effectivePpn + totalAdditionalCosts - totalPph;
-}, [dpp, ppnAmount, isPpnActive, isKawasanBerikat, totalAdditionalCosts, totalPph]);
+  return dpp + ppnAmount + totalAdditionalCosts - totalPph;
+}, [dpp, ppnAmount, totalAdditionalCosts, totalPph]);
 
 // Validation
 const validate = () => {
@@ -1632,11 +1631,22 @@ return (
           discountAmount={discountAmount}
           dpp={dpp}
           isPpnActive={isPpnActive}
-          setIsPpnActive={setIsPpnActive}
+          setIsPpnActive={(checked: boolean) => {
+            setIsPpnActive(checked);
+            if (!checked) {
+              setIsKawasanBerikat(false);
+            }
+          }}
           ppnAmount={ppnAmount}
           statusFacility={statusFacility}
-          isKawasanBerikat={isKawasanBerikat}
-          setIsKawasanBerikat={setIsKawasanBerikat}
+          isKawasanBerikat={isPpnActive && isKawasanBerikat}
+          setIsKawasanBerikat={(checked: boolean) => {
+            if (!isPpnActive) {
+              setIsKawasanBerikat(false);
+              return;
+            }
+            setIsKawasanBerikat(checked);
+          }}
           totalAdditionalCosts={totalAdditionalCosts}
           totalPph={totalPph}
           currency={currency}

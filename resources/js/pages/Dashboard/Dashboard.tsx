@@ -27,6 +27,7 @@ interface DashboardProps {
   onEditBufferRule?: (record: StockNotificationRecord) => void;
   onManageBufferRules?: () => void;
   onNavigatePrCreate?: () => void;
+  onNavigatePrInternalDetail?: (identifier: string) => void;
   onNavigateDetail?: (module: "pr" | "po" | "report" | "warehouse", identifier: string) => void;
   onNavigateReceiveNoteDetail?: (rnNumber: string) => void;
   onNavigateRequestMaterialDetail?: (id: string) => void;
@@ -68,6 +69,7 @@ export function Dashboard({
   onEditBufferRule,
   onManageBufferRules,
   onNavigatePrCreate,
+  onNavigatePrInternalDetail,
   onNavigateDetail,
   onNavigateReceiveNoteDetail,
   onNavigateRequestMaterialDetail,
@@ -386,6 +388,7 @@ export function Dashboard({
       {/* Top Low-Stock Buffer Notification Banner */}
       <DashboardDocumentAnalytics
         onNavigateDetail={onNavigateDetail}
+        onNavigatePrInternalDetail={onNavigatePrInternalDetail}
         onNavigateReceiveNoteDetail={onNavigateReceiveNoteDetail}
         onNavigateRequestMaterialDetail={onNavigateRequestMaterialDetail}
         onNavigateTransferStockReturnDetail={onNavigateTransferStockReturnDetail}

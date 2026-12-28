@@ -356,10 +356,18 @@ export function ItemPickerModal({
                           {(() => {
                             const info = approvedInternalMap[Number(item.id)];
                             if (info?.pr_numbers?.length) {
+                              const firstRef = info.pr_numbers[0];
+                              const extraCount = info.pr_numbers.length - 1;
                               return (
-                                <span className="badge badge--orange">
-                                  {info.pr_numbers.join(", ")}
-                                </span>
+                                <div
+                                  className="pr-ref-cell-group"
+                                  title={info.pr_numbers.join(", ")}
+                                >
+                                  <span className="badge badge--orange">{firstRef}</span>
+                                  {extraCount > 0 && (
+                                    <span className="badge badge--gray">+{extraCount}</span>
+                                  )}
+                                </div>
                               );
                             }
                             return "—";

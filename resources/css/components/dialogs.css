@@ -1083,6 +1083,14 @@
   white-space: nowrap;
 }
 
+.pr-ref-cell-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  white-space: nowrap;
+}
+
 .master-cell-pr-int-qty {
   text-align: right;
   font-family: var(--font-mono, monospace);

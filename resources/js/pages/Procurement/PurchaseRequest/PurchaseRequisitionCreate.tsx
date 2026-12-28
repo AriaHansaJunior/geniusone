@@ -932,7 +932,19 @@ export function PurchaseRequisitionCreate({
                         {/* 2b. PR Internal Reference */}
                         <td className="tx-cell-pr-internal-ref">
                           {row.prInternalRef ? (
-                            <span className="badge badge--orange">{row.prInternalRef}</span>
+                            (() => {
+                              const refs = row.prInternalRef.split(",").map((s) => s.trim()).filter(Boolean);
+                              const firstRef = refs[0] || row.prInternalRef;
+                              const extraCount = Math.max(0, refs.length - 1);
+                              return (
+                                <div className="pr-ref-cell-group" title={row.prInternalRef}>
+                                  <span className="badge badge--orange">{firstRef}</span>
+                                  {extraCount > 0 && (
+                                    <span className="badge badge--gray">+{extraCount}</span>
+                                  )}
+                                </div>
+                              );
+                            })()
                           ) : (
                             <span style={{ color: "var(--muted)" }}>—</span>
                           )}

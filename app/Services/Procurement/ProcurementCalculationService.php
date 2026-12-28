@@ -46,9 +46,9 @@ class ProcurementCalculationService
         // DPP (Dasar Pengenaan Pajak)
         $dpp = max(0.0, round($subtotal - $discount, 2));
 
-        // PPN (Pajak Pertambahan Nilai)
+        // PPN (Pajak Pertambahan Nilai) — follows PPN rate whenever PPN is active (Kawasan Berikat does not alter price)
         $ppnAmount = 0.0;
-        if (! $isKawasanBerikat && $ppnRate > 0) {
+        if ($ppnRate > 0) {
             $ppnAmount = round(($dpp * $ppnRate) / 100, 2);
         }
 

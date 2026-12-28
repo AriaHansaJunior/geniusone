@@ -720,6 +720,7 @@ export function AppViewRenderer({
             handleNavigateList("stock-notification-master", "/dashboard/stock-notification-master")
           }
           onNavigatePrCreate={handleNavigatePrCreate}
+          onNavigatePrInternalDetail={handleNavigatePrInternalDetail}
           onNavigateDetail={handleNavigateDetail}
           onNavigateReceiveNoteDetail={handleNavigateReceiveNoteDetail}
           onNavigateRequestMaterialDetail={handleNavigateRequestMaterialDetail}
@@ -1290,17 +1291,25 @@ export function AppViewRenderer({
         )}
 
       {/* Dedicated Full Page Detail Views */}
-      {viewState.type === "pr-detail" && (
-        canViewPrDetailPage ? (
+      {viewState.type === "pr-detail" && (() => {
+        const isInternalCode = /-PRI-/i.test(viewState.code || "");
+        const canOpen = isInternalCode ? (canViewPrDetailPage || canViewPrInternalPage) : canViewPrDetailPage;
+        if (!canOpen) {
+          return renderPrAccessDenied(isInternalCode ? "PR Internal Detail" : "Purchase Requisition Detail");
+        }
+        return (
           <PurchaseRequisitionDetail
             code={viewState.code}
-            onBack={() => handleNavigateList("pr", "/procurement/transactions/purchase-requisition")}
+            isInternalView={isInternalCode}
+            onBack={() =>
+              isInternalCode
+                ? handleNavigateList("pr-internal", "/procurement/transactions/pr-internal")
+                : handleNavigateList("pr", "/procurement/transactions/purchase-requisition")
+            }
             onNavigateDetail={handleNavigateDetail}
           />
-        ) : (
-          renderPrAccessDenied("Purchase Requisition Detail")
-        )
-      )}
+        );
+      })()}
 
       {viewState.type === "pr-internal-detail" && (
         canViewPrInternalPage ? (

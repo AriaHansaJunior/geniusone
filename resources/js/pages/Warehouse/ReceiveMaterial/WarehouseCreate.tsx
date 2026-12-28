@@ -7,6 +7,7 @@ import { CustomSelect } from "../../../components/ui/CustomSelect";
 import { LoadingBuffer } from "../../../components/ui/LoadingBuffer";
 import { apiFetch, fetchList, fetchDetail, createWarehouseBpb } from "../../../data/api";
 import { getLocalApprovalState } from "../../../services/approvalApi";
+import { useAuthPermission } from "../../../context/AuthPermissionContext";
 import {
   PickBpbSourceModal,
   BpbSourceType,
@@ -78,6 +79,7 @@ export function WarehouseCreate({
   onBack,
   onSaved,
 }: WarehouseCreateProps) {
+  const { currentUser } = useAuthPermission();
   const today = new Date().toISOString().slice(0, 10);
 
   // Dynamic Master & Reference Datasets
@@ -88,6 +90,24 @@ export function WarehouseCreate({
   const [warehouses, setWarehouses] = useState<any[]>([]);
   const [masterItems, setMasterItems] = useState<any[]>([]);
   const [jobNumbers, setJobNumbers] = useState<string[]>([]);
+
+  const userDefaultWarehouseName = useMemo(() => {
+    const directName =
+      currentUser?.effective_warehouse_name || currentUser?.warehouse_name || "";
+    if (directName && directName !== "-") return String(directName);
+
+    const targetWhId =
+      currentUser?.effective_warehouse_id ??
+      currentUser?.warehouses_id ??
+      currentUser?.warehouse_id ??
+      null;
+    if (targetWhId) {
+      const matched = warehouses.find((w: any) => Number(w.id) === Number(targetWhId));
+      if (matched?.name) return String(matched.name);
+    }
+
+    return warehouses[0]?.name || "Gudang Sparepart";
+  }, [currentUser, warehouses]);
 
   // Header State
   const [sourceType, setSourceType] = useState<BpbSourceType>("RN");
@@ -243,7 +263,7 @@ export function WarehouseCreate({
 
     const poItems = getPoItemsList(poObj);
     const defaultSj = `SJ-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 900) + 100)}`;
-    const fallbackWh = warehouses[0]?.name || "Gudang Sparepart";
+    const fallbackWh = userDefaultWarehouseName;
 
     const resolveLineWarehouse = (itObj: any, itemMasterObj?: any, codeVal?: string, nameVal?: string): string => {
       const explicitName =
@@ -388,7 +408,7 @@ export function WarehouseCreate({
       ? rnObj.items
       : (Array.isArray(rnObj.purchase_order_receive_notes) ? rnObj.purchase_order_receive_notes : []);
 
-    const defaultWh = warehouses[0]?.name || "Gudang Sparepart";
+    const defaultWh = userDefaultWarehouseName;
 
     if (rnItems.length > 0) {
       const mapped: BPBItemRow[] = rnItems.map((it: any, idx: number) => {
@@ -961,7 +981,7 @@ export function WarehouseCreate({
           deliveryNote: it.deliveryNote || "SJ-2026-001",
           receiveQty: parseFloat(String(it.receiveQty ?? "").replace(",", ".")) || 1,
           unit: it.unit || "PCE",
-          location: isServiceBpb ? undefined : (it.location || "Gudang Sparepart"),
+          location: isServiceBpb ? undefined : (it.location || userDefaultWarehouseName),
           purpose: it.purpose || remark || (isServiceBpb ? "Service Realization" : "Warehouse Receipt"),
         })),
       };
@@ -1236,7 +1256,7 @@ export function WarehouseCreate({
                     setSourceType("PO");
                     setRnNumber("");
                   } else {
-                    const defaultWh = warehouses[0]?.name || "Gudang Sparepart";
+                    const defaultWh = userDefaultWarehouseName;
                     setItems((prev) =>
                       prev.map((row) => (row.location ? row : { ...row, location: defaultWh }))
                     );
